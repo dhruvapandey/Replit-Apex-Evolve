@@ -1,0 +1,133 @@
+.duel-shell{font-family:var(--label);color:#f4f3ea;background:#101316}
+.duel-shell .online-atmosphere{position:fixed;background:linear-gradient(95deg,#090c10dc,#10131687),url('/delhi.webp') center/cover}
+.duel-shell .online-header{height:70px;background:#111317c9;border-color:var(--line)}
+.duel-shell .online-lobby{margin:4vh auto}
+.duel-shell .online-intro h1,.duel-shell .online-room-panel h2,.duel-shell .online-room-form h2{font:400 clamp(62px,7.4vw,104px)/1.03 var(--display);letter-spacing:.01em}
+.duel-shell .online-room-panel h2,.duel-shell .online-room-form h2{font-size:36px}
+.duel-shell .online-intro h1 span,.duel-shell .online-eyebrow,.duel-shell .online-brand span,.duel-shell .online-code b,.duel-shell .online-code button,.duel-shell .online-join-form button,.duel-shell .online-facts span{color:var(--gold)}
+.duel-shell .online-room-form,.duel-shell .online-room-panel{background:linear-gradient(145deg,#22272bf7,#101316fa);border-color:var(--line)}
+.duel-shell .online-room-form::before,.duel-shell .online-room-panel::before{background:var(--gold)}
+.duel-shell .online-room-form input,.duel-shell .online-room-form select,.duel-shell .online-code,.duel-shell .online-join-form button{background:#101317;border-color:var(--line);font-size:17px}
+.duel-shell .online-eyebrow,.duel-shell .online-room-form label,.duel-shell .online-form-divider span,.duel-shell .online-network{font-size:13px}
+.duel-shell .online-intro>p:not(.online-eyebrow):not(.online-arsenal),.duel-shell .online-room-panel>p,.duel-shell .online-form-note{font:15px/1.5 Arial,sans-serif;color:#d7d6d3}
+.duel-shell .online-form-note{font-size:13px}
+.invite-timer {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 8px;
+  grid-column: 1 / -1;
+  margin-top: 14px;
+  color: var(--gold);
+  font: 700 14px/1 var(--label);
+  letter-spacing: .1em;
+  text-align: left;
+}
+.online-code .invite-timer { max-width: 270px; margin: 0 auto 14px }
+.invite-timer.urgent { color: #ff977d }
+.invite-timer strong { font: 700 24px/1 ui-monospace, monospace; letter-spacing: -.04em }
+.invite-progress { grid-column: 1 / -1; height: 3px; background: #ffffff24 }
+.invite-progress > div { height: 100%; background: currentColor; transform-origin: left }
+@media (max-height: 600px) {
+  .online-code .invite-timer { margin-bottom: 8px }
+  .invite-timer strong { font-size: 21px }
+}
+.duel-shell .online-room-form label,.duel-shell .online-network,.duel-shell .online-back,.duel-shell .online-room-panel .online-text-button{color:#e0dfd8}
+.duel-shell .online-primary,.duel-shell .take-control{background:var(--gold);border:none;color:#101317;font:700 18px var(--label)!important;letter-spacing:.09em}
+.duel-shell .online-primary:hover:not(:disabled),.duel-shell .take-control:hover{background:#ffd47b}
+.duel-shell .online-modal-wrap{inset:0;padding:18px;background:#0b0d105e}
+.duel-shell .online-shell button,.duel-shell .online-back,.duel-shell .online-text-button{font-size:14px!important}
+.duel-shell .online-reticle{top:var(--aim-y,50%);color:#fff5cd;width:26px;height:26px;filter:drop-shadow(0 1px 2px #060708) drop-shadow(0 1px 1px #000)}
+.duel-shell .online-mortar-reticle{width:64px;height:64px;color:var(--gold)}
+.city-duel .online-canvas::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0810164f,transparent 17%,transparent 73%,#090e13a6),radial-gradient(ellipse,transparent 54%,#130f0c40)}
+.duel-shell .online-hud{top:20px;left:50%;transform:translateX(-50%);width:min(52vw,580px);grid-template-columns:1fr auto 1fr;gap:2px}
+.duel-shell .online-player-hud,.duel-shell .online-match-hud,.duel-shell .online-loadout{background:linear-gradient(120deg,#12161bec,#131614b8);clip-path:none;border:0;padding:9px 15px;color:#fff}
+.duel-shell .online-player-hud{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 8px;width:100%;min-width:0;text-align:left}
+.duel-shell .online-player-hud>small{white-space:nowrap;letter-spacing:.1em;font-size:14px;text-transform:uppercase;color:#eee}
+.duel-shell .online-player-hud>strong{font-size:20px;line-height:1}
+.duel-shell .online-player-hud>strong span{font-size:14px;color:#ddd}
+.duel-shell .online-life-pips{grid-column:1 / -1;display:flex;gap:4px;margin:0}
+.duel-shell .online-life-pips i{flex:1;height:5px;background:#fff3}
+.duel-shell .online-life-pips i.alive{background:var(--gold);box-shadow:none}
+.duel-shell .rival .online-life-pips i.alive{background:#ff5841}
+.duel-shell .online-match-hud{border-top:2px solid var(--gold);padding:5px 16px}
+.duel-shell .online-match-hud b{font-size:18px;margin:2px 0}
+.duel-shell .online-match-hud small{font-size:12px;color:var(--gold)}
+.duel-shell .online-match-hud span{display:none}
+.duel-shell .online-loadout{bottom:54px;right:22px;border-right:2px solid var(--gold)}
+.duel-shell .online-loadout small{color:var(--gold);margin:3px 0 10px;font-size:12px}
+.duel-shell .online-loadout span{color:#f2f2ec;font-size:14px;margin-top:4px}
+.duel-shell .online-controls{bottom:13px;color:#fff;font-size:clamp(10px,1.05vw,15px);text-shadow:0 1px 4px black;letter-spacing:.06em}
+.duel-shell .online-controls i{color:var(--gold)}
+.infantry-duel .online-player-hud strong em {
+  font-style: normal;
+  font-size: .7em;
+  color: #edece6;
+}
+.infantry-health, .infantry-magazine {
+  grid-column: 1 / -1;
+  height: 5px;
+  background: #ffffff38;
+}
+.infantry-health i, .infantry-magazine i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--gold);
+}
+.rival .infantry-health i { background: #ff634b; }
+.duel-shell .infantry-loadout { min-width: 190px; font-variant-numeric: tabular-nums; }
+.infantry-weapon { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; }
+.infantry-weapon b { font-size: 21px; color: var(--gold); }
+.infantry-weapon strong { font: 400 32px/1.2 var(--display); }
+.infantry-weapon strong.low { color: #ff947d; }
+.infantry-weapon em { font: 600 18px var(--label); color: #d9dbda; }
+.infantry-magazine { margin: 6px 0; height: 3px; }
+.infantry-duel .online-controls { gap: .6em; letter-spacing: .03em; }
+.infantry-duel .online-final-score b { font-size: clamp(28px, 7vw, 40px); }
+.infantry-duel .online-arsenal, .infantry-duel .online-facts small { font-size: 13px; color: #f0ece3; }
+.patrol-count{position:absolute;top:20px;right:22px;padding:9px 12px;border-right:2px solid var(--gold);color:#ffda99;background:#12161bcb;letter-spacing:.09em;font-size:14px;pointer-events:none}
+.duel-shell .support-launcher{z-index:26;font:600 14px var(--label)}
+.squad-leader{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px 0;margin:14px 0;border-block:1px solid var(--line);font-size:16px;letter-spacing:.04em}
+.squad-leader span{color:var(--gold);text-transform:uppercase}
+.squad-debrief strong{display:block;margin-top:8px;color:var(--gold);font:700 16px var(--label);letter-spacing:.07em;text-transform:uppercase}
+.duel-shell .squad-status small{letter-spacing:.035em}
+.squad-status i.hunting{outline:1px solid #fff;outline-offset:1px}
+.mortar-alert{position:absolute;top:19%;left:50%;transform:translateX(-50%);pointer-events:none;background:#231710ec;border-left:3px solid var(--gold);padding:7px 14px;color:#ffdf9e;font:700 16px var(--label);letter-spacing:.09em;white-space:nowrap;text-transform:uppercase;z-index:5}
+.frag-alert{background:#590e09ed;border-color:#ff5d47;color:#fff3da}
+.mortar-alert span{display:inline-block;min-width:3em;margin-left:.35em;text-align:right;font-variant-numeric:tabular-nums}
+.squad-roster{font:600 17px/1.3 var(--label);margin-top:12px}
+.squad-intel,.squad-member{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.squad-intel,.squad-member small{text-transform:uppercase;letter-spacing:.06em;font-size:14px}
+.squad-intel{color:var(--gold);padding:0 0 10px}
+.squad-member{border-top:1px solid var(--line);padding:7px 0}
+.squad-member b{min-width:27%;font-weight:700}
+.squad-member span{flex:1;color:#dce0de}
+.squad-member.out{opacity:.5}
+@media(min-width:760px) and (min-height:601px){
+  .duel-shell .squad-sheet{width:min(94vw,890px);display:grid;grid-template-columns:1.25fr 1fr;align-items:center;column-gap:clamp(18px,3vw,38px)}
+  .squad-sheet .city-map.expanded{grid-area:1/1/6;width:100%}
+  .squad-sheet h2{margin-bottom:4px}
+}
+@media(max-width:760px),(max-height:600px){
+  .squad-status small span{display:none}
+  .squad-roster{font-size:15px;margin-top:6px}
+  .squad-member{padding:3px 0}
+  .squad-intel,.squad-member small{font-size:12px;letter-spacing:.035em}
+  .squad-intel{padding-bottom:4px}
+  .mortar-alert{top:max(60px,18%);font-size:13px}
+}
+.duel-shell .hud-map{position:absolute;left:20px;top:20px;background:transparent;width:min(19vw,29vh,250px);border:0;padding:0;z-index:6}
+.duel-shell .hud-map:disabled{opacity:1;pointer-events:none}
+.duel-shell .edge-hint{position:absolute;bottom:62px;left:22px;max-width:24vw;pointer-events:none;color:#fff;letter-spacing:.04em;font-size:15px;text-shadow:0 1px 5px #101417;animation:hint 6s both}
+@keyframes hint{0%,70%{opacity:1}100%{opacity:0}}
+.duel-shell .online-countdown{top:35%;text-shadow:0 2px 10px #000}
+.duel-shell .online-countdown strong{color:var(--gold);font-family:var(--display);text-shadow:0 2px 12px #13110d77}
+.duel-shell .online-countdown span,.duel-shell .online-countdown small{color:white;font-size:14px}
+.duel-shell .take-control,.duel-shell .return-home{position:absolute;z-index:7;text-transform:uppercase;padding:12px 22px;cursor:pointer}
+.duel-shell .take-control{bottom:10%;left:22px;box-shadow:0 3px 15px #0005}
+.duel-shell .return-home{right:20px;top:20px;letter-spacing:.06em;font:600 16px var(--label);background:#101316cc;border:1px solid var(--line);color:#fff}
+.duel-shell .return-home:hover{color:var(--gold)}
+.duel-shell .map-options{margin-top:18px;display:flex;justify-content:space-between}
+.duel-shell .map-options button{font:600 16px var(--label);color:var(--gold);padding:8px 0}
+@media(max-width:850px){.duel-shell .online-player-hud,.duel-shell .online-match-hud{padding:6px}.duel-shell .online-controls{display:none}.duel-shell .return-home{font-size:12px;padding:6px 8px}.duel-shell .online-player-hud>small{font-size:11px}.duel-shell .online-loadout{bottom:18px}.duel-shell .online-hud{gap:0;width:52vw}.duel-shell .online-match-hud b{font-size:14px}.duel-shell .online-match-hud small{font-size:9px}}

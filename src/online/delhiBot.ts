@@ -1,0 +1,301 @@
+import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
+import { hasHideouts } from '../game/delhiHideouts';
+import { tankPositionBlocked, type XzPoint } from '../game/physics';
+import { specialistProfile } from '../game/enemyAi';
+import { founderAmbush, type DelhiGenome } from './delhiSquad';
+import { delhiRoute, delhiVisible } from './delhiNavigation';
+import { eyeHeight } from './infantry';
+import { ambushPost, casualtyWatch } from './infantryTactics';
+import { activeHunter, specialist } from './squadRoles';
+import { patrolPost, steerSquad } from './squadTactics';
+import {
+  DELHI_SWEEP_SECONDS, emptyOnlineInput, ONLINE_CANNON_SPEED, ONLINE_MORTAR_RANGE, ONLINE_TICK_RATE,
+  type OnlineInput, type OnlineSnapshot, type PlayerId,
+} from './protocol';
+
+const distance = (a: XzPoint, b: XzPoint) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function turn(input: OnlineInput, yaw: number, desired: number, step: number) {
+  const error = Math.atan2(Math.sin(desired - yaw), Math.cos(desired - yaw));
+  input.yaw = yaw + Math.min(step, Math.max(-step, error));
+  return Math.abs(error);
+}
+
+// Prefer a lane looking onto the last radar dot, not the dot itself. In a
+// dead end the route planner can still guide the bot to the last known street.
+function approach(self: XzPoint, fix: XzPoint, state: OnlineSnapshot, offset: number) {
+  const streets = [
+    { x: fix.x, z: fix.z - offset }, { x: fix.x, z: fix.z + offset },
+    { x: fix.x - offset, z: fix.z }, { x: fix.x + offset, z: fix.z },
+  ];
+  const walls = delhiWalls(state.buildings);
+  return streets.filter(point => Math.max(Math.abs(point.x), Math.abs(point.z)) < DELHI_LIMIT - 2
+    && !tankPositionBlocked(point, DELHI_WATER) && !tankPositionBlocked(point, walls)
+    && delhiVisible(point, fix, state.buildings))
+    .sort((a, b) => distance(a, self) - distance(b, self))[0] ?? fix;
+}
+
+/** Local rival. Produces the same input packets as a human, never edits the simulation. */
+export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
+  const rival = id === 'p1' ? 'p2' : 'p1';
+  const specialty = genome?.role ?? specialist(id)?.role;
+  const genes = genome?.genes ?? (specialty && specialistProfile(specialty));
+  const ambush = genome?.ambush ?? (specialty ? founderAmbush(specialty) : 0);
+  let round = 0, seq = 0;
+  let lastTime = 0, nextRoute = 0, nextAction = 0, nextFlash = 0, nextMortar = 0;
+  let home: XzPoint = { x: 0, z: 0 };
+  let lastSeen: (XzPoint & { time: number }) | undefined;
+  let lastCorner: XzPoint | undefined;
+  let start = 0, shots = 0;
+  let burst = 0;
+  let velocity = { x: 0, z: 0 };
+  let route: XzPoint[] = [];
+  let crossing: XzPoint | undefined;
+  let seed = 0;
+  let post: ReturnType<typeof ambushPost>;
+  let watch: ReturnType<typeof casualtyWatch> | undefined;
+
+  return (state: OnlineSnapshot): OnlineInput => {
+    const input = emptyOnlineInput(++seq);
+    if (state.infantry) input.weapon = 'rifle';
+    const self = state.players.find((p) => p.id === id);
+    const target = state.players.find((p) => p.id === rival);
+    if (!self?.lives || !target?.lives || state.phase !== 'playing') return input;
+    const time = state.time;
+    const infantry = self.infantry;
+    const role = state.squad ? specialty : undefined;
+    const stats = state.squad ? genes : undefined;
+    const power = stats ? state.squadPower ?? 1 : 1;
+    const pace = stats ? Math.min(1, (0.4 + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0)) * Math.sqrt(power)) : 1;
+    const space = stats ? 49 + 24 * (stats.coverDiscipline - stats.aggression)
+      + (role === 'marksman' ? 22 : role === 'sprinter' ? -10 : 0) : 72;
+    const standoff = infantry ? space * 0.46 : space;
+    if (round !== state.round || time < lastTime) {
+      round = state.round;
+      route = [];
+      lastSeen = undefined;
+      lastCorner = undefined;
+      home = { x: self.x, z: self.z };
+      if (hasHideouts(state)) {
+        post = ambushPost(home, ambush);
+        watch = casualtyWatch(ambush);
+      }
+      shots = burst = 0;
+      start = time;
+      nextRoute = nextAction = nextFlash = 0;
+      nextMortar = time + 6;
+      seed = [...state.code].reduce((n, c) => n + c.charCodeAt(0), round) + Number(id[1]) - 2;
+      // Mix the opening crossing by round; don't march down the same road
+      // every rematch. Abandon the detour when the other tank comes into view.
+      const side = Math.sign(self.x);
+      // Approach the central bridge by different lanes in a foot duel.
+      // The outer bridges are viable for squad flanks, but too far for one runner.
+      crossing = stats ? undefined : infantry
+        ? [{ x: 0, z: 0 }, { x: 29, z: -54 }, { x: 0, z: 9 }][seed % 3]
+        : { x: 0, z: [0, 108, -108][seed % 3] * side };
+    }
+    const dt = Math.min(0.1, Math.max(1 / ONLINE_TICK_RATE, time - lastTime));
+    lastTime = time;
+    input.yaw = self.yaw;
+    if (self.blind > 0) return input;
+
+    const hideouts = hasHideouts(state);
+    const guard = !!stats && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id;
+    const inSight = self.smoked <= 0 && delhiVisible(self, target, state.buildings, state.smokes, hideouts);
+    const radius = (role === 'marksman' ? 92 : 62) * (infantry ? 0.7 : 1);
+    const visible = inSight && (!guard || distance(home, target) <= radius);
+    // Seeing the other bank doesn't mean we can drive straight there.
+    const closing = !!stats && !guard && visible && distance(self, target) > standoff + 22;
+    if (role === 'artillery' && !infantry && inSight && !visible) {
+      lastSeen = { x: target.x, z: target.z, time };
+    }
+    // Only a sighting or the shared radar sweep can update a hidden contact.
+    const fix = lastSeen && lastSeen.time > (state.radar?.time ?? -1)
+      ? lastSeen : state.radar && { ...state.radar[rival], time: state.radar.time };
+    const contact = visible ? { x: target.x, z: target.z, time } : fix;
+    if (watch?.(self, state, input, contact, visible, dt)) {
+      burst = 0;
+      nextRoute = 0;
+      if (input.flash || input.frag) {
+        nextFlash = time + 18;
+        nextAction = time + 1.45;
+      }
+      return input;
+    }
+    const alertness = hideouts ? ambush : 0;
+    if (infantry && !visible) {
+      input.sprint = !guard;
+      input.reload = infantry.rifle < 13 && infantry.reload === 0;
+      burst = 0;
+    }
+    let lookAt: XzPoint | undefined;
+    if (visible) {
+      crossing = undefined;
+      if (!closing) nextRoute = 0;
+      const elapsed = lastSeen ? time - lastSeen.time : Infinity;
+      if (lastSeen && elapsed > 0 && elapsed <= 0.2) {
+        velocity.x += 0.22 * ((target.x - lastSeen.x) / elapsed - velocity.x);
+        velocity.z += 0.22 * ((target.z - lastSeen.z) / elapsed - velocity.z);
+      } else if (elapsed > 0.2) {
+        velocity = { x: 0, z: 0 };
+        const reaction = stats ? (1.4 - stats.navigation * 0.65) / power : 0.85;
+        nextAction = Math.max(nextAction, time + reaction * (1 - 0.42 * alertness));
+      }
+      lastSeen = { x: target.x, z: target.z, time };
+      lastCorner = { x: self.x, z: self.z };
+      const range = Math.max(1, distance(self, target));
+      const dx = (target.x - self.x) / range;
+      const dz = (target.z - self.z) / range;
+      // A broad neutral band avoids the old constant rush towards 34 units.
+      // Back off when pressed and vary the sideways rhythm between rivals.
+      const advance = guard ? 0 : range < standoff - 8 ? Math.max(-0.9, (range - standoff + 8) / 28)
+        : Math.min(0.72, Math.max(0, (range - standoff - 22) / 60));
+      const evasion = stats?.evasion ?? 0.56;
+      const strafe = Math.sin((time - start) * (1.1 + evasion) + seed)
+        * (role === 'marksman' ? 0.25 : role === 'dodger' ? 0.97 : 0.25 + 0.6 * evasion);
+      const mx = dx * advance - dz * strafe, mz = dz * advance + dx * strafe;
+      const magnitude = Math.max(1, Math.hypot(mx, mz));
+      input.moveX = pace * mx / magnitude;
+      input.moveZ = pace * mz / magnitude;
+      // Don't jitter back and forth across the same corner. If the planned
+      // step loses sight, slide parallel to the street into the opening.
+      const side = -Math.sign(strafe || 1);
+      const keepsSight = () => delhiVisible({ x: self.x + 2 * input.moveX, z: self.z + 2 * input.moveZ },
+        target, state.buildings, [], hideouts);
+      if (!keepsSight()) {
+        input.moveX = -dz * side * 0.45;
+        input.moveZ = dx * side * 0.45;
+        if (!keepsSight()) {
+          input.moveX *= -1;
+          input.moveZ *= -1;
+        }
+      }
+      const lead = infantry ? 0 : Math.min(1.5, range / ONLINE_CANNON_SPEED)
+        * (stats ? Math.min(1, stats.predictionLead * Math.sqrt(power) + (role === 'marksman' ? 0.2 : 0)) : 0.79);
+      lookAt = { x: target.x + velocity.x * lead, z: target.z + velocity.z * lead };
+    } else if (guard && role) {
+      const post = patrolPost(home, state, role, time - start);
+      const scale = pace / Math.max(2, distance(self, post) * 1.8);
+      input.moveX = (post.x - self.x) * scale;
+      input.moveZ = (post.z - self.z) * scale;
+      lookAt = fix ?? post;
+    }
+    if ((!visible && !guard) || closing) {
+      const destination = closing ? target : fix;
+      if (!destination) return input;
+      // Briefly hold the corner if the other player ducks out of view,
+      // then recheck the last visible street before resuming a route.
+      if (!stats && lastSeen && lastCorner && time - lastSeen.time < 1.5) {
+        const offset = distance(self, lastCorner);
+        if (time - lastSeen.time > 0.6 && offset > 0.1) {
+          input.moveX = (lastCorner.x - self.x) / Math.max(1, offset);
+          input.moveZ = (lastCorner.z - self.z) / Math.max(1, offset);
+        }
+        return input;
+      }
+      if (crossing && (distance(self, crossing) < 2 || self.x * destination.x >= 0)) {
+        crossing = undefined;
+        nextRoute = 0;
+      }
+      if (time >= nextRoute) {
+        const goal = stats ? destination : crossing ?? (distance(self, destination) > 40
+          ? approach(self, destination, state, standoff + 16) : destination);
+        route = delhiRoute(self, goal, state.buildings, hideouts).slice(1);
+        nextRoute = time + (stats ? (1.15 - 0.7 * stats.navigation) * (role === 'navigator' ? 0.5 : 1) / power : 0.55);
+      }
+      // Don't round a tight doorway corner before clearing its jamb.
+      while (route.length && distance(self, route[0]) < (hideouts ? 0.23 : 0.65)) route.shift();
+      if (route.length) {
+        const waypoint = route[0];
+        if (!visible) lookAt = waypoint;
+        const length = distance(self, waypoint);
+        input.moveX = pace * (waypoint.x - self.x) / length;
+        input.moveZ = pace * (waypoint.z - self.z) / length;
+        if (role === 'sprinter' || (role === 'navigator' && route.length > 1)) input.sprint = true;
+      }
+    }
+    if (!lookAt) return input;
+
+    const inCover = guard && post?.(self, state, input, contact, visible, pace);
+    if (stats && !inCover) steerSquad(input, self, state, guard ? home : undefined,
+      role === 'dodger' && !infantry ? (0.24 + stats.evasion * 0.4) * power : 0);
+
+    const traverse = (stats ? 1.5 + stats.projectileSpeed / 10 : 3.7) * dt * power;
+    // Fire a single physical arc on a recent fix. The simulation owns roof
+    // collisions, blast cover, flight time and ammunition, just as for p1.
+    if (role === 'artillery' && !infantry && stats && self.mortarAmmo && !self.mortarCooldown
+      && time >= nextMortar && time >= nextAction && self.smoked <= 0) {
+      const point = visible ? lookAt : fix && time - fix.time <= DELHI_SWEEP_SECONDS ? fix : undefined;
+      const range = point ? distance(self, point) : 0;
+      if (point && range >= 38 && range <= ONLINE_MORTAR_RANGE) {
+        input.weapon = 'mortar';
+        input.pitch = Math.PI / 4;
+        input.aimDistance = range;
+        const drift = Math.sin(time + seed) * (1 - stats.accuracy) * 3 / power;
+        const aim = Math.atan2(self.x - point.x, self.z - point.z) + Math.atan2(drift, range);
+        if (turn(input, self.yaw, aim, traverse) < 0.04) {
+          input.fire = true;
+          nextMortar = time + Math.max(7, (6 + stats.fireInterval) / power);
+          nextAction = time + 2;
+        }
+        return input;
+      }
+    }
+
+    const bearing = Math.atan2(self.x - lookAt.x, self.z - lookAt.z);
+    const precision = (role === 'marksman' ? 0.68 : 1) / power;
+    if (infantry && visible) {
+      const range = Math.max(1, distance(self, target));
+      // Hitscan needs no tank-shell lead. Aim around the chest, with a
+      // bounded tracking error in world units rather than perfect aim.
+      const skill = stats?.accuracy ?? 0.7;
+      const drift = (0.38 + 0.57 * (1 - skill) + range * 0.002) * precision * (1 - 0.2 * alertness);
+      const desired = bearing + Math.atan2(Math.sin(time * 2.3 + seed) * drift, range);
+      const error = turn(input, self.yaw, desired, (2.5 + skill * 2) * dt * power);
+      if (!inCover) input.crouch = !closing && !infantry.reload && range > 18 && Math.sin(time * 1.7 + seed) > 0.45;
+      input.ads = !closing && (!inCover || input.crouch) && range > 14 && !infantry.reload;
+      const chest = target.y + eyeHeight(target) * 0.67 + Math.cos(time * 2 + seed) * 0.12;
+      input.pitch = Math.atan2(chest - self.y - (input.crouch ? 1.1 : 1.65), range);
+      if (time < nextAction || error > 0.07) return input;
+      // On foot the gunner screens a long approach or reload, and opens a
+      // close engagement with a flash at the grenade's fixed throw distance.
+      if (role === 'artillery' && time >= nextFlash && self.smoke && range > 18
+        && (infantry.reload || (!burst && range >= 34 && range < 62))) {
+        input.smoke = true;
+        nextFlash = time + 14;
+        nextAction = time + 1.4;
+        return input;
+      }
+      if (infantry.reload) return input;
+      if (!burst && range > 12 && range < 34 && self.flash && time >= nextFlash
+        && (role === 'artillery' || (shots >= 2 && range < 32))) {
+        input.flash = true;
+        nextFlash = time + 18;
+        nextAction = time + 1.4;
+      } else if (range < 170 && self.cannonCooldown <= 1 / ONLINE_TICK_RATE + 1e-7) {
+        if (!burst) burst = (shots++ % 2 ? 3 : 2);
+        input.fire = true;
+        if (--burst === 0) nextAction = time + (stats ? (0.72 + stats.fireInterval * 0.38) / power : 0.95)
+          + Math.sin(time + seed) * 0.2;
+      }
+      return input;
+    }
+    const desired = bearing
+      + (visible ? Math.sin(time * 3 + seed) * (stats ? (0.015 + 0.056 * (1 - stats.accuracy)) * precision
+        : Math.min(0.032, 1.75 / distance(self, target))) : 0);
+    const error = turn(input, self.yaw, desired, traverse);
+    if (visible && time >= nextAction && error < 0.045) {
+      const range = distance(self, target);
+      if (range < 32 && self.flash > 0 && time >= nextFlash) {
+        input.flash = true;
+        nextFlash = time + 15;
+      } else if (range < 210) {
+        input.fire = true;
+      }
+      // Give the player a clear chance to regroup between exchanges.
+      nextAction = time + (stats?.fireInterval ?? 1.18) / power + Math.sin(time * 2 + seed) * 0.12;
+      if (++shots % 3 === 0) nextAction += 1.4 / power;
+    }
+    return input;
+  };
+}

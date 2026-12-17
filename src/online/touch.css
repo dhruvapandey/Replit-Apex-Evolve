@@ -1,0 +1,213 @@
+/* Scope gesture suppression to the play surface, never the room form or dialogs. */
+.duel-shell.touch-mode {
+  --pad-top: max(10px, env(safe-area-inset-top));
+  --pad-bottom: max(18px, env(safe-area-inset-bottom));
+  --pad-left: max(14px, env(safe-area-inset-left));
+  --pad-right: max(14px, env(safe-area-inset-right));
+  --stick-size: clamp(112px, 31vmin, 154px);
+  --shot-size: clamp(76px, 21vmin, 99px);
+  --map-size: clamp(82px, 24vmin, 160px);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-mode.in-room { overflow: hidden; overscroll-behavior: none }
+.touch-deck, .touch-look, .touch-start { position: absolute; inset: 0; touch-action: none }
+.touch-deck, .touch-start {
+  z-index: 6;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-deck button, .touch-drive {
+  color: #fff;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: 0;
+  background: #10171bc7;
+  border: 1px solid #ffffff65;
+  box-shadow: 0 2px 7px #0003, inset 0 0 0 2px #15191c55;
+  text-transform: uppercase;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 9px;
+  font: 700 12px/1 var(--label);
+  letter-spacing: .055em;
+}
+.touch-deck button:active, .touch-deck button.pressed { color: var(--gold); background: #17191aec; border-color: var(--gold) }
+.touch-deck button svg { width: 21px; height: 21px; stroke-width: 2 }
+.touch-deck button span { margin-top: 3px }
+.touch-drive {
+  position: absolute;
+  left: calc(var(--pad-left) + 3vw);
+  bottom: calc(var(--pad-bottom) + 3dvh);
+  width: var(--stick-size);
+  height: var(--stick-size);
+  border-radius: 50%;
+  background: #10141961;
+  border: 1px solid #ffffff80;
+  box-shadow: inset 0 0 0 5px #181e2270, inset 0 0 0 6px #ffffff50;
+}
+.touch-drive > * { position: absolute; pointer-events: none }
+.touch-drive svg { width: 20%; height: 20%; top: 6% }
+.touch-drive i {
+  border-radius: 50%;
+  width: 42%; height: 42%;
+  background: #ebe6dbb0;
+  border: 1px solid #fff;
+  box-shadow: inset 0 0 0 4px #31353955, 0 2px 10px #0004;
+  transform: translate(var(--dx, 0), var(--dy, 0));
+}
+.touch-drive span {
+  bottom: 14%; font-size: 10px; letter-spacing: .11em;
+  color: #fff; text-shadow: 0 1px 4px black;
+}
+.touch-drive.pressed i { background: #ffe2a1 }
+.touch-drive.sprinting, .touch-drive.sprinting span { color: var(--gold); border-color: var(--gold) }
+.touch-drive.sprinting i { background: var(--gold); border-color: #fff3c4 }
+.touch-tools {
+  position: absolute;
+  right: var(--pad-right); top: var(--pad-top);
+  display: flex; gap: 6px;
+}
+.touch-tools button { width: 44px; height: 44px }
+.touch-tools button span { font-size: 10px; color: var(--gold) }
+.touch-actions {
+  position: absolute;
+  right: calc(var(--pad-right) + 2.5vw);
+  bottom: var(--pad-bottom);
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+.touch-kit, .touch-attack { display: grid; justify-items: center; gap: 9px }
+.touch-kit button { width: 58px; height: 49px }
+.touch-deck .touch-weapon { width: 102px; display: flex; justify-content: center; gap: 5px; color: var(--gold); font-size: 14px; letter-spacing: .025em }
+.touch-deck .touch-weapon svg { width: 17px }
+.touch-deck .touch-fire {
+  width: var(--shot-size); height: var(--shot-size);
+  background: #302313b8;
+  border: 2px solid var(--gold);
+  color: #ffcf65;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 4px #18131070, inset 0 0 0 5px #ffcb64a0;
+  font: 700 14px/1 var(--label);
+  letter-spacing: .12em;
+}
+.touch-deck .touch-fire svg { width: 32px; height: 32px }
+.touch-deck .touch-fire.pressed { background: var(--gold); color: #15181a }
+.touch-foot .touch-stance {
+  position: absolute; display: grid; gap: 7px;
+  bottom: calc(var(--pad-bottom) + 3dvh);
+  left: calc(var(--pad-left) + 3vw + var(--stick-size) + 9px);
+}
+.touch-foot .touch-stance button { width: 54px; height: 48px }
+.touch-foot .touch-kit { grid-template-columns: repeat(2, 54px); gap: 7px }
+.touch-foot .touch-kit button { width: 54px; height: 48px }
+.touch-foot button[aria-pressed=true] { color: var(--gold); border-color: var(--gold); background: #493619dc }
+.touch-foot button:disabled { opacity: .62 }
+@media (max-width: 490px), (orientation: portrait) {
+  .touch-foot .touch-stance {
+    left: var(--pad-left); grid-template-columns: repeat(2, 54px);
+    bottom: calc(var(--pad-bottom) + var(--stick-size) + 30px);
+  }
+  .touch-foot .touch-kit { grid-template-columns: 54px }
+}
+@media (max-width: 350px) {
+  .touch-foot .touch-stance { bottom: calc(var(--pad-bottom) + 130px) }
+}
+.touch-start {
+  background: linear-gradient(transparent 32%, #0c101476 70%, #0c1014ce);
+  display: flex;
+  justify-content: end; align-items: center;
+  flex-direction: column;
+  padding-bottom: max(9dvh, var(--pad-bottom));
+  text-shadow: 0 2px 6px #000;
+  text-align: center;
+}
+.touch-start p { margin: 0 0 10px; font: 600 19px var(--label); letter-spacing: .04em }
+.touch-start span { margin-top: 10px; font-size: 15px; color: #fcf5dd }
+.touch-mode .touch-start .take-control {
+  position: static;
+  padding: 14px 32px;
+  min-width: 190px;
+  clip-path: polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
+}
+
+.touch-mode .hud-map {
+  z-index: 7; left: var(--pad-left); top: var(--pad-top); width: var(--map-size);
+  touch-action: manipulation;
+}
+.touch-mode .radar-label { padding: 4px; font-size: 11px; letter-spacing: .03em }
+.touch-mode .online-hud {
+  right: auto; top: var(--pad-top); width: min(44vw, 385px);
+  gap: 1px;
+}
+.touch-mode .online-player-hud, .touch-mode .online-match-hud {
+  padding: 5px 7px; align-self: stretch;
+}
+.touch-mode .online-player-hud { gap: 4px; grid-template-columns: minmax(0, 1fr) auto }
+.touch-mode .online-player-hud small { overflow: hidden; text-overflow: ellipsis; font-size: 12px; letter-spacing: .03em }
+.touch-mode .online-player-hud strong { font-size: 17px }
+.touch-mode .online-player-hud strong span { display: none }
+.touch-mode .online-life-pips { gap: 2px }
+.touch-mode .online-match-hud b { font-size: 15px; margin: 0 }
+.touch-mode .online-match-hud small { font-size: 11px; letter-spacing: .06em }
+.touch-mode .return-home { top: var(--pad-top); right: var(--pad-right); min-height: 44px; font-size: 14px }
+.touch-mode .patrol-count { top: calc(var(--pad-top) + 51px); right: var(--pad-right); padding: 3px 6px; font-size: 11px }
+.touch-mode .online-countdown { top: 53% }
+.touch-mode .online-effect-status { bottom: auto !important; top: calc(var(--pad-top) + 54px); gap: 4px !important }
+.touch-mode .online-effect-status > div { padding: 4px 6px !important }
+.touch-mode .online-effect-status small { display: none !important }
+.touch-mode .online-effect-status b { font: 600 12px var(--label) !important }
+.touch-mode .field-sheet { max-height: calc(100dvh - var(--pad-top) - var(--pad-bottom)); padding: 18px }
+.touch-mode .field-close { top: 2px; right: 2px; width: 44px; height: 44px; justify-content: center }
+.touch-mode .map-options { margin-top: 10px; gap: 12px }
+.touch-mode .map-options button { min-height: 44px; letter-spacing: .03em }
+.touch-mode .city-map.expanded { width: min(100%, 50dvh); touch-action: manipulation }
+@media (max-width: 550px), (orientation: portrait) {
+  .touch-mode .online-hud { width: min(94vw, 420px); top: var(--pad-top) }
+  .touch-mode .hud-map, .touch-mode .touch-tools, .touch-mode .return-home { top: calc(var(--pad-top) + 54px) }
+  .touch-mode .patrol-count { top: calc(var(--pad-top) + 103px) }
+  .touch-mode .online-effect-status { top: 31%; flex-direction: column }
+  .touch-mode .touch-drive { left: var(--pad-left); bottom: calc(var(--pad-bottom) + 14px) }
+  .touch-mode .touch-actions { right: var(--pad-right); gap: 7px }
+  .touch-mode .touch-start { padding-bottom: max(17dvh, var(--pad-bottom)) }
+  .touch-mode .touch-start p { font-size: 17px }
+  .touch-mode .touch-start span { font-size: 14px }
+}
+@media (orientation: landscape) and (min-width: 551px) and (max-width: 760px) {
+  .touch-mode .online-hud { left: calc(var(--pad-left) + var(--map-size) + 8px); transform: none;
+    width: calc(100% - var(--pad-left) - var(--pad-right) - var(--map-size) - 160px) }
+  .touch-mode .online-player-hud { padding-inline: 5px }
+  .touch-mode .online-player-hud small { font-size: 11px }
+}
+@media (orientation: landscape) and (max-height: 345px) {
+  .touch-mode { --map-size: 74px; --stick-size: 98px; --pad-bottom: max(10px, env(safe-area-inset-bottom)) }
+  .touch-mode .radar-label { font-size: 10px; padding: 3px }
+  .touch-mode .touch-drive { bottom: var(--pad-bottom) }
+  .touch-mode .online-effect-status { top: 23%; flex-wrap: nowrap !important }
+}
+@media (max-width: 350px) {
+  .touch-mode .touch-drive { width: 100px; height: 100px }
+  .touch-mode .touch-weapon { width: 90px; font-size: 13px }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .touch-mode .field-sheet {
+    width: min(92vw, 720px);
+    display: grid;
+    grid-template-columns: min(78dvh, 44%) 1fr;
+    column-gap: 16px; align-items: center;
+    padding: 12px;
+  }
+  .touch-mode .field-sheet .city-map.expanded { grid-area: 1 / 1 / 5; width: 100% }
+  .touch-mode .squad-sheet .city-map.expanded { grid-row-end: 6 }
+  .touch-mode .squad-sheet .operation { display: none }
+  .touch-mode .squad-sheet p { line-height: 1.2; padding-top: 4px }
+  .touch-mode .field-sheet .operation { font-size: 12px; margin-right: 32px }
+  .touch-mode .field-sheet h2 { font-size: 28px; margin: 4px 0 }
+  .touch-mode .field-sheet p { margin: 0; font-size: 14px }
+  .touch-mode .map-options { margin: 0 }
+}

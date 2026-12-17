@@ -1,0 +1,145 @@
+/* Keep the play actions and consent in flow when browser bars change height. */
+.command.touch-menu {
+  --gutter: clamp(12px, 4vw, 56px);
+  --left: max(var(--gutter), env(safe-area-inset-left));
+  --right: max(var(--gutter), env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: env(safe-area-inset-top) var(--right) env(safe-area-inset-bottom) var(--left);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-menu :is(button, select) { touch-action: manipulation; min-height: 44px; }
+.touch-menu button:active { filter: brightness(1.3); }
+.touch-menu .embers { overflow: hidden; }
+.touch-menu::before, .touch-menu::after { position: fixed; }
+.touch-menu .command-bar, .touch-menu .command-foot {
+  position: static;
+  flex: none;
+  padding: 0;
+  height: clamp(48px, 8dvh, 72px);
+  gap: 10px;
+  justify-content: space-between;
+}
+.touch-menu .command-bar nav {
+  position: static;
+  width: auto;
+  height: 100%;
+  gap: 8px;
+  margin-left: auto;
+}
+.touch-menu .tools { margin: 0; gap: 0; }
+.touch-menu .command-bar button { min-width: 44px; justify-content: center; font-size: 15px; }
+.touch-menu .delhi-briefing {
+  position: static;
+  transform: none;
+  margin: auto 0;
+  padding: 12px 0;
+  width: min(100%, 410px);
+  min-width: 0;
+}
+.touch-menu .delhi-briefing p { margin-bottom: 16px; line-height: 1.4; color: #f4f4f2; }
+.touch-menu .choose-unit { margin-bottom: 10px; }
+.touch-menu .choose-mode { gap: 5px; margin-bottom: 8px; }
+.touch-menu .choose-mode button { padding: 0; }
+.touch-menu .choose-mode button[aria-pressed="false"] { color: #fff; }
+.touch-menu .choose-mode button[aria-pressed="true"] { background: #211909bc; }
+.touch-menu .choose-mode svg { display: block; }
+.touch-menu .deploy { justify-content: center; }
+.touch-menu .command-foot { font-size: 0; gap: 6px; }
+.touch-menu .command-foot i { display: none; }
+.touch-menu .command-foot strong { white-space: nowrap; }
+.touch-menu .support-launcher { font-size: 14px; letter-spacing: .06em; }
+.touch-menu .support-backdrop { font: 15px/1.4 Arial, sans-serif; letter-spacing: normal; padding: 0; }
+.touch-menu .support-dialog { max-height: 90dvh; }
+.touch-menu .support-close { font-size: 28px; width: 44px; top: 2px; right: 2px; }
+.touch-menu .support-dialog .overline { padding-right: 20px; }
+.touch-menu .upi-method .upi-deep-link { display: block; }
+.touch-menu .analytics-consent {
+  position: static;
+  z-index: auto;
+  align-self: center;
+  width: min(100%, 520px);
+  background: #101519ee;
+  border: 1px solid var(--line);
+  margin-bottom: 8px;
+  padding: 10px;
+  font: 13px/1.3 Arial, sans-serif;
+  color: #fff;
+}
+.touch-menu .analytics-consent p { margin: 0 0 8px; line-height: inherit; font-size: inherit; letter-spacing: 0; }
+.touch-menu .analytics-consent a { color: var(--gold); }
+.touch-menu .analytics-consent button {
+  flex: 1;
+  background: #ffffff0d;
+  border: 1px solid #ffffff60;
+  color: #fff;
+  padding: 4px;
+  font: 600 14px var(--label);
+  letter-spacing: .04em;
+}
+.touch-menu .field-sheet { max-height: calc(96dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.touch-menu .field-close { top: 5px; right: 5px; width: 44px; justify-content: center; }
+.touch-menu .key-list > * { padding: 6px 0; font-size: 16px; }
+.touch-menu .key-list kbd { white-space: nowrap; }
+.touch-menu .key-list input { height: 44px; }
+.touch-menu .key-list button { min-width: 64px; }
+
+@media (orientation: portrait) {
+  .touch-menu::before { background-position: 69% center; }
+  .touch-menu::after { background: linear-gradient(#080910dc, #0809101a 25%, #05090cb8 54%, #05090c 95%); }
+  .touch-menu .delhi-briefing { margin: auto 0 0; }
+  .touch-menu .delhi-briefing h1 { font-size: clamp(70px, 13dvh, 160px); }
+}
+@media (max-width: 420px) {
+  .touch-menu .command-bar { gap: 4px; }
+  .touch-menu .apex-mark { font-size: 16px; }
+  .touch-menu .command-bar button { font-size: 14px; }
+  .touch-menu .command-bar nav { gap: 2px; }
+  .touch-menu .choose-mode svg { display: none; }
+}
+@media (max-width: 365px) {
+  .touch-menu .apex-mark svg { display: none; }
+  .touch-menu .command-bar button { font-size: 13px; }
+  .touch-menu .delhi-briefing p { font-size: 14px; margin-bottom: 10px; }
+}
+@media (orientation: landscape) and (min-width: 550px) {
+  .touch-menu .delhi-briefing { width: min(49%, 410px); }
+  .touch-menu .analytics-consent {
+    position: absolute;
+    right: var(--right);
+    bottom: calc(clamp(48px, 8dvh, 72px) + env(safe-area-inset-bottom));
+    width: min(410px, calc((100% - var(--left) - var(--right)) * .48));
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .touch-menu::after { background: linear-gradient(90deg, #05090ce6, #05090ca6 40%, transparent 75%), linear-gradient(#080910aa, transparent 28%, transparent 68%, #080910bc); }
+  .touch-menu .command-bar, .touch-menu .command-foot { height: 44px; }
+  .touch-menu .delhi-briefing { padding: 4px 0; }
+  .touch-menu .delhi-briefing h1 { font-size: clamp(40px, 20dvh - 22px, 88px); }
+  .touch-menu .operation { font-size: 13px; }
+  .touch-menu .delhi-briefing p { font-size: 13px; margin-bottom: 8px; line-height: 1.3; }
+  .touch-menu .choose-mode button, .touch-menu .deploy { height: 44px; }
+  .touch-menu .choose-mode { margin-bottom: 5px; }
+  .touch-menu .analytics-consent { margin-bottom: 0; }
+  .touch-menu .field-sheet { padding: 14px 22px; }
+  .touch-menu .field-sheet h2 { font-size: 30px; margin: 6px 0 12px; }
+  .touch-menu .field-sheet[aria-label="controls"] { width: min(92vw, 720px); }
+  .touch-menu .field-sheet[aria-label="controls"] .key-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  .touch-menu .key-list > div { padding: 4px 0; font-size: 15px; }
+}
+@media (orientation: landscape) and (max-width: 740px) {
+  .touch-menu .choose-mode svg { display: none; }
+}
+@media (orientation: landscape) and (max-height: 395px) {
+  .touch-menu .delhi-briefing { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; }
+  .touch-menu .delhi-briefing .operation { display: none; }
+  .touch-menu .delhi-briefing h1 { font-size: clamp(28px, 5vw, 42px); margin: 0; }
+  .touch-menu .choose-unit { margin: 0; padding: 1px; }
+  .touch-menu .choose-unit button { font-size: 14px; padding: 0; }
+  .touch-menu .choose-unit svg { display: none; }
+  .touch-menu .delhi-briefing :is(p, .choose-mode, .deploy) { grid-column: 1 / -1; margin-bottom: 0; }
+}

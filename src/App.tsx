@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   GameCanvas,
   type GameHud,
@@ -37,6 +37,12 @@ import {
   isCrazyGamesActive,
   requestCrazyGamesMidgameAd,
 } from './crazyGames';
+import { Command } from './ui/Command';
+import { readSettings, type Preferences } from './ui/preferences';
+import { setPlatformMuteReason } from './platformAudio';
+import { roomCodeFromUrl } from './online/client';
+
+const OnlineDuel = lazy(() => import('./online/OnlineDuel').then(module => ({ default: module.OnlineDuel })));
 
 const DEVELOPMENT_TELEMETRY = import.meta.env.DEV;
 const EVOLUTION_STORAGE_KEY = 'apex-evolve:development-telemetry:v1';
@@ -61,6 +67,16 @@ const initialHudForMode = (mode: CombatMode): GameHud => ({
 });
 
 export default function App() {
+  // A touch-capable laptop with a mouse should keep its normal controls.
+  const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches
+    || (navigator.maxTouchPoints > 0 && !window.matchMedia('(hover: hover)').matches));
+  const [screen, setScreen] = useState<'home' | 'solo' | 'squad' | 'online' | 'classic' | 'legacy-online'>(() => roomCodeFromUrl().length === 6 ? 'online' : 'home');
+  const [infantry, setInfantry] = useState(() => new URLSearchParams(window.location.search).get('infantry') === '1');
+  const [prefs, setPrefs] = useState<Preferences>(readSettings);
+  useEffect(() => {
+    setPlatformMuteReason('player', prefs.muted);
+    try { localStorage.setItem('apex:controls', JSON.stringify(prefs)); } catch { /* optional */ }
+  }, [prefs]);
   const [selectedMode, setSelectedMode] = useState<CombatMode>('evolution');
   const [hud, setHud] = useState(() => initialHudForMode('evolution'));
   const [started, setStarted] = useState(false);
@@ -74,11 +90,12 @@ export default function App() {
     mode: CombatMode;
     wave: number;
   } | null>(null);
-  const [evolutionArchive, setEvolutionArchive] = useState(() => (
-    DEVELOPMENT_TELEMETRY
-      ? parseEvolutionArchive(localStorage.getItem(EVOLUTION_STORAGE_KEY))
-      : emptyEvolutionArchive()
-  ));
+  const [evolutionArchive, setEvolutionArchive] = useState(() => {
+    if (DEVELOPMENT_TELEMETRY) {
+      try { return parseEvolutionArchive(localStorage.getItem(EVOLUTION_STORAGE_KEY)); } catch { /* optional */ }
+    }
+    return emptyEvolutionArchive();
+  });
   const activeEvolutionRun = useRef<string | null>(null);
   const runStartedAt = useRef(0);
   const roundOutcomeTimer = useRef<number | null>(null);
@@ -157,7 +174,7 @@ export default function App() {
 
   useEffect(() => {
     if (DEVELOPMENT_TELEMETRY) {
-      localStorage.setItem(EVOLUTION_STORAGE_KEY, JSON.stringify(evolutionArchive));
+      try { localStorage.setItem(EVOLUTION_STORAGE_KEY, JSON.stringify(evolutionArchive)); } catch { /* optional */ }
     }
   }, [evolutionArchive]);
 
@@ -218,8 +235,19 @@ export default function App() {
       }
       : null;
 
+  if (screen === 'home') return <Command touch={touch} settings={prefs} change={setPrefs} enter={setScreen}
+    infantry={infantry} setInfantry={setInfantry} />;
+  if (screen !== 'classic') {
+    return <Suspense fallback={<div className="city-loading">LOADING SECTOR…</div>}>
+      <OnlineDuel touch={touch} initialArena={screen === 'legacy-online' ? selectedArena : 'delhi'}
+        infantry={screen !== 'legacy-online' && infantry}
+        settings={prefs} solo={screen === 'solo' || screen === 'squad'} squad={screen === 'squad'} onExit={() => setScreen('home')} />
+    </Suspense>;
+  }
+
   return (
     <main className="apex-shell">
+      {!started && <button className="classic-return" data-game-ui onClick={() => setScreen('home')}>← MAIN MENU</button>}
       <GameCanvas
         key={`run-${runId}-${selectedArena}-${selectedMode}`}
         arenaId={selectedArena}
@@ -349,6 +377,14 @@ export default function App() {
                 >
                   <strong>1 × 1 DUEL</strong>
                   <small>Equal arsenal · 5 lives · auto-upgrades</small>
+                </button>
+                <button
+                  type="button"
+                  className="mode-card online-mode-card"
+                  onClick={() => setScreen('legacy-online')}
+                >
+                  <strong>ONLINE 1 × 1 <span>NEW</span></strong>
+                  <small>Human vs human · invite a friend</small>
                 </button>
               </div>
             </div>

@@ -39,6 +39,7 @@ export type EnemyEvolutionResult = {
 
 export type EnemyEvolutionOptions = {
   adaptiveMutation?: boolean;
+  roles?: readonly EnemyRole[];
 };
 
 export const GENE_KEYS: EnemyGene[] = [
@@ -126,8 +127,8 @@ const rebalanceGenes = (
   }
 };
 
-export function createFounderEnemyGenomes(rng: RandomSource): EnemyGenome[] {
-  return ENEMY_ROLES.map((role) => ({
+export function createFounderEnemyGenomes(rng: RandomSource, roles: readonly EnemyRole[] = ENEMY_ROLES): EnemyGenome[] {
+  return roles.map((role) => ({
     id: createGenomeId(role, 1, rng),
     role,
     generation: 1,
@@ -155,8 +156,9 @@ export function evolveEnemyGenomes(
   generation: number,
   options: EnemyEvolutionOptions = {},
 ): EnemyEvolutionResult {
-  if (scored.length !== ENEMY_ROLES.length) {
-    throw new Error(`Enemy evolution requires exactly ${ENEMY_ROLES.length} scored genomes.`);
+  const roles = options.roles ?? ENEMY_ROLES;
+  if (scored.length !== roles.length || roles.length < 2 || new Set(roles).size !== roles.length) {
+    throw new Error(`Enemy evolution requires exactly ${roles.length} scored genomes with distinct roles.`);
   }
 
   const ranked = [...scored].sort((first, second) => second.fitness - first.fitness);
@@ -167,7 +169,7 @@ export function evolveEnemyGenomes(
   const budgetGain = adaptiveMutation ? ADAPTIVE_BUDGET_GAIN : NORMAL_BUDGET_GAIN;
   let mutationCount = 0;
 
-  const genomes = ENEMY_ROLES.map((role, roleIndex) => {
+  const genomes = roles.map((role, roleIndex) => {
     const lineage = scored.find((entry) => entry.genome.role === role);
     if (!lineage) throw new Error(`Missing ${role} lineage during enemy evolution.`);
 

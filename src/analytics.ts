@@ -46,16 +46,21 @@ export function analyticsConfigured() {
   return allowsGoogleAnalytics() && validGoogleMeasurementId(MEASUREMENT_ID);
 }
 
-export function getAnalyticsConsent(storage: Pick<Storage, 'getItem'> = localStorage): AnalyticsConsent {
-  const value = storage.getItem(CONSENT_KEY);
-  return value === 'granted' || value === 'denied' ? value : 'unknown';
+export function getAnalyticsConsent(storage?: Pick<Storage, 'getItem'>): AnalyticsConsent {
+  try {
+    const value = (storage ?? localStorage).getItem(CONSENT_KEY);
+    return value === 'granted' || value === 'denied' ? value : 'unknown';
+  } catch {
+    // Some in-app browsers block storage even when opening an invite link.
+    return 'denied';
+  }
 }
 
 export function setAnalyticsConsent(
   consent: Exclude<AnalyticsConsent, 'unknown'>,
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage?: Pick<Storage, 'setItem'>,
 ) {
-  storage.setItem(CONSENT_KEY, consent);
+  try { (storage ?? localStorage).setItem(CONSENT_KEY, consent); } catch { return; }
   if (consent === 'granted') initializeAnalytics();
 }
 
@@ -69,6 +74,13 @@ export function createPlaySession(
   return { sessionNumber, returningPlayer: previousSessions > 0 };
 }
 
+function withoutRoomCode(href: string) {
+  if (!href) return '';
+  const url = new URL(href);
+  url.searchParams.delete('room');
+  return url.href;
+}
+
 export function initializeAnalytics() {
   if (
     initialized
@@ -77,14 +89,17 @@ export function initializeAnalytics() {
   ) return false;
 
   window.dataLayer = window.dataLayer ?? [];
-  window.gtag = window.gtag ?? function gtag(...args: Parameters<Gtag>) {
-    window.dataLayer!.push(args);
+  window.gtag = window.gtag ?? function gtag() {
+    // eslint-disable-next-line prefer-rest-params -- gtag ignores arrays; it requires an Arguments object.
+    window.dataLayer!.push(arguments);
   };
   window.gtag('js', new Date());
   window.gtag('config', MEASUREMENT_ID, {
     anonymize_ip: true,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+    page_location: withoutRoomCode(window.location.href),
+    page_referrer: withoutRoomCode(document.referrer),
     send_page_view: true,
   });
   const script = document.createElement('script');
@@ -121,12 +136,17 @@ export function trackArenaSelected(arena: ArenaId) {
 }
 
 export function trackGameStarted(context: GameAnalyticsContext) {
-  playSession ??= createPlaySession();
+  if (!initialized) return;
+  try {
+    playSession ??= createPlaySession();
+  } catch {
+    // A storage quota or privacy restriction must never interrupt gameplay.
+  }
   trackEvent('game_session_start', {
     game_mode: context.mode,
     arena_id: context.arena,
-    local_session_number: playSession.sessionNumber,
-    returning_player: playSession.returningPlayer,
+    local_session_number: playSession?.sessionNumber,
+    returning_player: playSession?.returningPlayer,
   });
   trackEvent('level_start', levelParameters(context));
 }

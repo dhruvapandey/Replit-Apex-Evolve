@@ -3,6 +3,8 @@
 APEX EVOLVE is a desktop-first tactical tank combat game built with React, TypeScript, Three.js,
 and Vite. Play Evolution War against six genetically evolving specialists or enter a 1 × 1 duel
 against a rival whose arsenal escalates every round.
+Online 1 × 1 adds private two-human rooms with five lives each, equal weapons, invitation links,
+server-controlled combat, reconnects, and rematches.
 
 ## Run locally
 
@@ -11,7 +13,37 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. The game requires a keyboard and mouse.
+Open the URL printed by Vite. Operation Delhi supports keyboard and mouse or touch
+in AI Duel, Evolve 1v5 and Online 1v1. Classic arenas on the main menu require a
+keyboard and mouse. On a phone, use a WebGL 2 browser and turn it sideways for a wider view.
+
+- Tap **Tap to play**, then drive with the left stick. Push it to the rim to sprint in Delhi.
+- Swipe the scene to aim. Hold **Fire** to shoot; drag it to adjust aim while firing.
+- Tap the weapon name to swap cannon and mortar. Smoke and Flash have separate buttons.
+- The top buttons recenter aim, change camera and release controls. Tap the radar to
+  set a waypoint. Opening the map or releasing controls pauses solo matches only.
+- Adjust aim sensitivity or render quality in **Settings**.
+
+### Delhi · Infantry · Evolve 1v5
+
+The Scout hunts first, followed by the Flanker. Track down the other three guards
+in their sectors. Press **M** to see the roster and map. The Sentinel waits inside
+cover and peeks when a contact enters its firing lane. After a win, other specialists
+can inherit ambush skills. A loss makes the same generation easier to retry.
+
+Fallen opponents stay until the next round. A bot that sees one can use a fresh
+radar fix or sighting to aim a flash or frag. Watch the warning timer and sprint
+out of the blast area. Gullies have a side exit; alcoves have just one way out.
+
+For Online 1 × 1, run the room server in a second terminal:
+
+```bash
+npm run online:dev
+```
+
+Create a room in **Online 1 × 1**, open another browser tab, and join with its six-character code.
+For players on different computers, deploy the server and set `VITE_MULTIPLAYER_URL` before
+building the frontend. See [online hosting and deployment](docs/launch/ONLINE.md).
 
 ## Validate
 

@@ -1,0 +1,111 @@
+import { DELHI_HIDEOUTS, hideoutPoint, type DelhiHideout } from '../game/delhiHideouts';
+import type { Batch, Point } from './delhiGeometry';
+
+// Keep roadside trees, awnings and poles out of walkable shop courts.
+export function overlapsHideout(x: number, z: number, rx = .65, rz = rx) {
+  return DELHI_HIDEOUTS.some(h => {
+    const alongX = h.facing === 'north' || h.facing === 'south';
+    return Math.abs(x - h.x) < (alongX ? h.width : h.depth) / 2 + rx
+      && Math.abs(z - h.z) < (alongX ? h.depth : h.width) / 2 + rz;
+  });
+}
+
+// Work in the wall's local coordinates, left to right when facing it.
+function facade(h: DelhiHideout, side: number, forward: number, rightWall = false) {
+  return (u: number, y: number, relief = 0): Point => {
+    const p = rightWall
+      ? hideoutPoint(h, side + relief, forward + u)
+      : hideoutPoint(h, side - u, forward + relief);
+    return [p.x, y, p.z];
+  };
+}
+
+type Face = ReturnType<typeof facade>;
+const enamel = 0x13645f, teal = 0x54e6d0, cream = 0xffedbc, umber = 0x43342d;
+
+// A pair of painted gateposts; no lintel, ceiling or closed door in the gap.
+function doorway(b: Batch, at: Face) {
+  for (const sign of [-1, 1]) {
+    const pt = (u: number, y: number, q = .015) => at(sign * 1.345 + u, y, q);
+    b.quad(pt(-.144,.18), pt(.144,.18), pt(.144,3.08), pt(-.144,3.08), enamel);
+    for (const y of [.28, 2.72, 2.9]) {
+      b.quad(pt(-.144,y,.019),pt(.144,y,.019),pt(.144,y+.09,.019),pt(-.144,y+.09,.019),teal);
+    }
+    const edge = -sign * .109;
+    b.quad(pt(edge-.033,.18,.021),pt(edge+.033,.18,.021),pt(edge+.033,3.08,.021),pt(edge-.033,3.08,.021),teal);
+    for (const y of [1.32, 1.76]) {
+      const slope = sign*.077;
+      b.quad(pt(-.075,y+slope,.022),pt(.075,y-slope,.022),
+        pt(.075,y+.095-slope,.022),pt(-.075,y+.095+slope,.022),cream);
+      b.quad(pt(-.075,y+.154-slope,.022),pt(.075,y+.154+slope,.022),
+        pt(.075,y+.249+slope,.022),pt(-.075,y+.249-slope,.022),cream);
+    }
+  }
+  // A painted threshold, also visible from an oblique approach.
+  b.quad(at(-1.2,.19,.43),at(1.2,.19,.43),at(1.2,.19,-.32),at(-1.2,.19,-.32),enamel);
+  for (const q of [.03,.26]) for (const s of [-1,1]) {
+    const a = Math.min(0,s*.63), c = Math.max(0,s*.63);
+    const tip = (x: number, offset: number) => at(x,.194,q + Math.abs(x)*.26 + offset);
+    b.quad(tip(a,0),tip(c,0),tip(c,-.085),tip(a,-.085),teal);
+  }
+}
+
+// On the approach parallel to a gully the actual entrance is out of view.
+// Repeat its colour and direction up the street, including at the spawn.
+function sideGuide(b: Batch, at: Face) {
+  const panel = (l: number, bottom: number, r: number, top: number, q: number, color: number) =>
+    b.quad(at(l,bottom,q),at(r,bottom,q),at(r,top,q),at(l,top,q),color);
+  panel(.49,1.15,2.51,1.98,.012,umber);
+  panel(.53,1.19,2.47,1.94,.017,enamel);
+  for (const x of [.79,1.32,1.85]) {
+    const pt = (dx:number, y:number) => at(x+dx,1.565+y,.023);
+    b.quad(pt(0,0),pt(.19,0),pt(.45,.25),pt(.26,.25),cream);
+    b.quad(pt(.26,-.25),pt(.45,-.25),pt(.19,0),pt(0,0),cream);
+  }
+  // Short L-shaped pavement stripe leads around the corner to the threshold.
+  const road = (u:number, q:number) => at(u,.03,q);
+  b.quad(road(-.3,.62),road(2.96,.62),road(2.96,.48),road(-.3,.48),teal);
+  b.quad(road(-.3,.48),road(-.16,.48),road(-.16,.03),road(-.3,.03),teal);
+}
+
+// Re-use the two Hindi/English storefronts at the base of each atlas cell.
+function shop(signs: Batch, trim: Batch, at: Face, width: number, index: number) {
+  const left = -width/2, right = width/2;
+  const u = ((index >> 1) % 4 * 512 + index % 2 * 252 + 5) / 2048;
+  const v = index % 16 < 8 ? .5 : 0;
+  signs.quad(at(left,.21,.012),at(right,.21,.012),at(right,2.96,.012),at(left,2.96,.012),
+    0xffffff,[u,v+6/2048,u+248/2048,v+236/2048]);
+  for (let k = 0; k < 10; k++) {
+    const a = left + width*k/10, c = left + width*(k+1)/10;
+    const color = k % 2 ? [enamel,0xac4532,0xb27930][index%3] : 0xebd0a2;
+    trim.quad(at(a,2.05,.22),at(c,2.05,.22),at(c,2.18,.012),at(a,2.18,.012),color);
+    trim.quad(at(a,1.94,.22),at(c,1.94,.22),at(c,2.05,.22),at(a,2.05,.22),color);
+  }
+}
+
+export function hideoutArt(stone: Batch, signs: Batch, trim: Batch) {
+  for (const h of DELHI_HIDEOUTS) {
+    const alongX = h.facing === 'north' || h.facing === 'south';
+    const w = alongX ? h.width : h.depth, d = alongX ? h.depth : h.width;
+    // The dark stone plinth clears kerbs where a court spans the pavement.
+    trim.box(h.x,.09,h.z,w,.18,d,0x5d564e);
+    stone.floor(h.x,.184,h.z,w-.58,d-.58,0x968e81,[0,0,w/6,d/6]);
+    const tint = [0xf1d2b7,0xe8f1f4,0xe6b1a3,0xfde5c8][h.id%4];
+    for (const wall of h.walls) {
+      const x=(wall.minX+wall.maxX)/2, z=(wall.minZ+wall.maxZ)/2;
+      const width=wall.maxX-wall.minX, depth=wall.maxZ-wall.minZ;
+      const top=wall.height;
+      stone.box(x,top/2,z,width,top,depth,tint,3.6);
+      trim.box(x,.31,z,width+.018,.36,depth+.018,0x685447);
+      trim.box(x,top-.14,z,width+.045,.08,depth+.045,umber);
+      trim.box(x,top-.05,z,width+.09,.1,depth+.09,0xe1c096);
+    }
+    doorway(trim,facade(h,1.4,h.depth/2));
+    if (h.exit) {
+      doorway(trim,facade(h,h.width/2,-1.5,true));
+      sideGuide(trim,facade(h,h.width/2,0,true));
+    }
+    shop(signs,trim,facade(h,-1.9,h.depth/2),3.15,h.id);
+    shop(signs,trim,facade(h,0,-h.depth/2+.3),6.55,h.id+5);
+  }
+}

@@ -1,0 +1,68 @@
+import type { XzPoint } from './physics';
+
+export function hasHideouts(state: {arenaId: string; infantry?: boolean; squad?: boolean}) {
+  return state.arenaId === 'delhi' && !!state.infantry && !!state.squad;
+}
+
+const directions = {
+  north: [0,-1], east: [1,0], south: [0,1], west: [-1,0],
+} as const;
+type Placement = XzPoint & { facing: keyof typeof directions };
+export type HideoutWall = {
+  id: number; minX: number; maxX: number; minZ: number; maxZ: number; height: number;
+};
+export type DelhiHideout = Placement & {
+  id: number; kind: 'alcove' | 'gully'; width: number; depth: number;
+  pocket: XzPoint; peek: XzPoint; entry: XzPoint; exit?: XzPoint;
+  walls: HideoutWall[];
+};
+
+// Local +forward looks out onto the street; +side is the shooter's right.
+export function hideoutPoint(h: Placement, side: number, forward: number): XzPoint {
+  const [dx, dz] = directions[h.facing];
+  return { x: h.x - dz * side + dx * forward, z: h.z + dx * side + dz * forward };
+}
+
+type Site = [number, number, Placement['facing'], DelhiHideout['kind']];
+const west: Site[] = [
+  [-86, 32.5, 'north', 'gully'], // side exit lines up with the player's first strafe
+  [-73, 17, 'west', 'alcove'],
+  [-103, -15, 'north', 'gully'],
+  [-118, -36, 'east', 'alcove'],
+  [-35, -25, 'north', 'gully'],
+  [-36, 40, 'east', 'alcove'],
+  [-57, 9, 'north', 'alcove'],
+  [-86, -78, 'north', 'gully'],
+  [-124, 71, 'west', 'alcove'],
+  [-56, 102, 'south', 'gully'],
+  [-73, 134, 'west', 'alcove'],
+  [-36, -130, 'east', 'alcove'],
+  [-132, -135, 'east', 'alcove'],
+];
+const opposite = { north: 'south', east: 'west', south: 'north', west: 'east' } as const;
+
+function build([x, z, facing, kind]: Site, id: number): DelhiHideout {
+  const placement = { x, z, facing };
+  const point = (side: number, forward: number) => hideoutPoint(placement, side, forward);
+  const walls: HideoutWall[] = [];
+  // Negative IDs keep permanent street masonry separate from destructible buildings.
+  function wall(left: number, back: number, right: number, front: number) {
+    const a = point(left, back), b = point(right, front);
+    walls.push({ id: -(id * 8 + walls.length + 1), height: 3.2,
+      minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+      minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) });
+  }
+  const gully = kind === 'gully';
+  wall(-4, -3, 4, -2.7);
+  wall(-4, -2.7, -3.7, 2.7);
+  wall(3.7, gully ? -0.3 : -2.7, 4, 2.7);
+  wall(-4, 2.7, 0.2, 3);
+  wall(2.6, 2.7, 4, 3);
+  return { ...placement, kind, id, width: 8, depth: 6, walls,
+    pocket: point(-1.4, 0), peek: point(1.4, 0), entry: point(1.4, 4.1),
+    ...(gully ? { exit: point(5.1, -1.5) } : {}) };
+}
+
+export const DELHI_HIDEOUTS = [
+  ...west, ...west.map<Site>(([x,z,facing,kind]) => [-x, -z, opposite[facing], kind]),
+].map(build);

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { installCombatBrowserGuards } from './browserGuards';
 import {
   projectileHitsObstacle,
   projectileHitsTank,
@@ -2654,6 +2655,7 @@ export function GameCanvas({
       if (event.button === 0) fireHeld = false;
     };
 
+    const removeBrowserGuards = installCombatBrowserGuards(host, () => activeRef.current);
     addEventListener('keydown', onKeyDown);
     addEventListener('keyup', onKeyUp);
     addEventListener('blur', onWindowBlur);
@@ -3721,6 +3723,7 @@ export function GameCanvas({
 
     return () => {
       cancelAnimationFrame(animationFrame);
+      removeBrowserGuards();
       removeEventListener('keydown', onKeyDown);
       removeEventListener('keyup', onKeyUp);
       removeEventListener('blur', onWindowBlur);

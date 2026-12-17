@@ -1,4 +1,4 @@
-export type PlatformMuteReason = 'platform-setting' | 'advertisement';
+export type PlatformMuteReason = 'platform-setting' | 'advertisement' | 'player';
 
 const muteReasons = new Set<PlatformMuteReason>();
 const listeners = new Set<(muted: boolean) => void>();

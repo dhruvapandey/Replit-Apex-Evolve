@@ -15,10 +15,10 @@ export function AnalyticsConsent() {
   };
 
   return (
-    <aside className="analytics-consent" data-game-ui aria-label="Anonymous analytics choice">
+    <aside className="analytics-consent" data-game-ui aria-label="Gameplay analytics choice">
       <p>
-        Share anonymous play statistics to help improve balance. No names, payment details,
-        chat, or keyboard input are collected.{' '}
+        Share play statistics with Google Analytics to help improve game balance.
+        Gameplay events exclude callsigns, payment details and control inputs.{' '}
         <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy details</a>
       </p>
       <div>

@@ -3,8 +3,10 @@ dist/
 dist-*/
 release/
 .vite/
+.wrangler/
 *.log
 .DS_Store
 .env
 .env.*
 !.env.example
+!.env.production

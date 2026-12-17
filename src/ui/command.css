@@ -1,0 +1,83 @@
+:root{--gold:#ffbc32;--display:Anton,Impact,sans-serif;--label:"Barlow Condensed",Arial,sans-serif;--line:#ffffff38}
+.command,.city-loading{position:fixed;inset:0;background:#101316 linear-gradient(90deg,#070c10de,transparent 65%);color:#faf9f4;font:600 18px var(--label);isolation:isolate;overflow:hidden;--gutter:5.5vw}
+.command::before,.command::after{position:absolute;content:"";inset:0;z-index:-2;background:url('/delhi.webp') center center/cover no-repeat}
+.command[data-unit="infantry"]::before{background-image:url('/delhi-infantry.webp');background-position:70% 12%}
+.command::after{z-index:-1;background:linear-gradient(90deg,#05090ce6,#060b0eb5 17%,#080d114f 34%,transparent 54%),linear-gradient(#070b10a6,transparent 22%,transparent 70%,#070a0dd9)}
+.command button,.field-sheet button,.classic-return{color:inherit;border:0;background:none;text-transform:uppercase;font:inherit;cursor:pointer;letter-spacing:.075em;transition:background .16s,color .16s,border-color .16s}
+.command button:hover,.field-sheet button:hover{color:var(--gold)}
+.command button:focus-visible,.field-sheet button:focus-visible{outline:2px solid white;outline-offset:4px}
+.command-bar,.command-foot,.command-bar nav,.apex-mark,.tools,.command-bar button,.delhi-briefing button,.operation,.choose-mode,.deploy kbd,.key-list>*,.field-close{display:flex;align-items:center}
+.command-bar,.command-foot{position:absolute;inset:0 0 auto;padding:0 var(--gutter);height:clamp(60px,10vh,100px);border-bottom:1px solid #ffffff2b;gap:6vw}
+.apex-mark{gap:.21em;font:clamp(18px,1.65vw,30px) var(--display);letter-spacing:.035em;white-space:nowrap}
+.apex-mark svg{width:1.62em;height:1.35em;margin-right:.26em;color:var(--gold)}
+.apex-mark span{color:var(--gold)}
+.command-bar nav{height:100%;gap:clamp(18px,3vw,56px)}
+.command-bar button{height:100%;padding:0;font-size:clamp(14px,1.16vw,21px);position:relative;text-shadow:0 1px 5px #1118}
+.command-bar button[aria-current]{color:var(--gold)}
+.command-bar button[aria-current]::after{content:'';position:absolute;bottom:-1px;inset-inline:0;height:3px;background:var(--gold);box-shadow:0 -4px 20px #ffbd3044}
+.tools{margin-left:auto;gap:1.7vw}.tools svg{width:clamp(19px,1.6vw,27px);filter:drop-shadow(0 1px 4px #0007)}
+.delhi-briefing{position:absolute;top:51.5%;left:var(--gutter);transform:translateY(-50%);width:min(30vw,49vh,478px);min-width:310px}
+.operation{gap:1em;font:700 clamp(16px,min(1.52vw,2.6vh),26px) var(--label);color:var(--gold);text-transform:uppercase;letter-spacing:.32em}
+.operation:before{content:'';background:var(--gold);width:2.6em;height:3px}
+.delhi-briefing h1{margin:.11em 0 .16em -.026em;line-height:1;font-family:var(--display);font-weight:400;font-size:clamp(100px,min(13.25vw,21vh),228px);letter-spacing:.005em;color:#f2f0e9;mask-image:url('./grain.svg')}
+.delhi-briefing p,.field-sheet p{font:400 clamp(15px,min(1.2vw,2.05vh),21px)/1.56 Arial,sans-serif;color:#d3d6d5;margin:0 0 min(2.6vh,28px);text-shadow:0 1px 4px #080b0c}
+.delhi-briefing p { min-height: 3lh; }
+.choose-unit {
+  display: flex;
+  margin-bottom: clamp(10px, 1.8vh, 20px);
+  border: 1px solid #ffffff50;
+  background: #0b0f12cf;
+  padding: 3px;
+}
+.choose-unit button {
+  flex: 1;
+  justify-content: center;
+  gap: .65em;
+  padding: 0 6px;
+  height: clamp(36px, 4.8vh, 52px);
+  color: #f4f3ea;
+  font-size: clamp(15px, 1.15vw, 20px);
+  font-weight: 700;
+}
+.choose-unit svg { width: 2.05em; }
+.choose-unit button[aria-pressed=true] { background: #f4f3ea; color: #101317; }
+.choose-unit button[aria-pressed=false]:hover { background: #ffffff12; }
+.choose-mode{gap:6px;margin:0 0 13px}
+.choose-mode button,.delhi-briefing .deploy{height:clamp(48px,6.8vh,72px);flex:1;justify-content:center;gap:.64em;font-weight:700;font-size:clamp(16px,1.32vw,22px);border:1px solid #ffffff55;background:#101415bc;white-space:nowrap}
+.choose-mode button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#e8a91f1c;box-shadow:inset 0 -2px var(--gold)}
+.choose-mode button{padding:0 4px;font-size:clamp(14px,1.08vw,18px);letter-spacing:.035em;gap:.34em}
+.choose-mode svg{width:1.18em}
+@media(max-width:1020px){.choose-mode svg{display:none}}
+.delhi-briefing .deploy{width:100%;border:none;background:var(--gold);color:#101216;height:clamp(54px,8vh,86px);font-size:clamp(23px,2vw,36px);padding:0 .85em;justify-content:start;gap:.48em;clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%)}
+.deploy>svg{width:1.22em;height:1.22em;stroke-width:2.9}
+.delhi-briefing .deploy:hover{background:#ffd068;color:#070809}
+.deploy kbd{margin-left:auto;gap:7px;border:1px solid #0006;border-radius:3px;font:600 .52em var(--label);letter-spacing:.065em;padding:.25em .55em}
+.deploy kbd svg{height:1em;width:1em}
+.command-foot{inset:auto 0 0;border:0;height:10vh;gap:12px;font:12px monospace;color:#c6c7c5;letter-spacing:.08em}
+.command-foot svg{color:var(--gold)}.command-foot strong{font:600 15px var(--label);color:#eee;text-transform:uppercase;letter-spacing:.13em}
+.command-foot i{height:13px;width:1px;background:#fff6;margin:0 6px}
+.command .support-launcher{position:static;margin-left:auto;clip-path:none;font:600 15px var(--label);box-shadow:none;padding:0;letter-spacing:.11em}
+.command .support-launcher span{color:var(--gold);text-shadow:none}
+.embers{position:absolute;inset:0;pointer-events:none}
+.embers i{width:2px;height:2px;background:#ff9f41;box-shadow:0 0 7px 1px #f97027;position:absolute;bottom:5%;animation:rise linear infinite}
+@keyframes rise{0%,100%{opacity:0}45%{opacity:.9}100%{transform:translate(7vw,-64vh)}}
+@media(prefers-reduced-motion:reduce){.embers{display:none}}
+.field-overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0507099e;backdrop-filter:blur(7px);z-index:23}
+.field-sheet{position:relative;width:min(92vw,520px);max-height:94dvh;overflow:auto;background:linear-gradient(155deg,#262b2d,#0f1316);border:1px solid var(--line);border-top:3px solid var(--gold);padding:clamp(20px,4vmin,42px);color:white;font:600 18px var(--label);box-shadow:0 25px 80px #0008}
+.field-sheet .operation{font-size:14px}.field-sheet h2{font:400 42px/1.1 var(--display);margin:.35em 0 .56em;text-transform:uppercase}
+.field-sheet p{margin:16px 0 0;font-size:15px}
+.field-close{position:absolute;right:16px;top:18px;padding:6px}
+.key-list>*{justify-content:space-between;border-top:1px solid var(--line);padding:11px 0;gap:8px}
+.key-list kbd,.key-list select,.field-sheet .key-list button{color:var(--gold);font:inherit;background:#191d1f;border:1px solid var(--line);border-radius:3px;padding:3px 9px}
+.key-list input{width:39%;accent-color:var(--gold)}
+.city-loading{display:grid;place-items:center;color:var(--gold);letter-spacing:.2em}
+.classic-return{position:fixed;background:#14232d;color:white;padding:8px 14px;z-index:17;top:8px;left:8px;font:600 16px var(--label)}
+@media(max-aspect-ratio:5/4){.command::before{background-position:61% center}.command::after{background:linear-gradient(90deg,#05090cf2,transparent 78%),linear-gradient(#08091099,transparent 20%,#05090c88)}.delhi-briefing{width:40vw}}
+@media(max-width:800px){.command{--gutter:4vw}.command-bar{gap:3vw}.command-bar nav{gap:13px}.command-bar button{font-size:13px}.command-foot{font-size:10px}.command-foot strong{font-size:12px}.command-foot i{margin:0}}
+@media(max-width:640px){.command-bar{padding-bottom:30px;height:95px}.command-bar nav{position:absolute;bottom:0;height:35px;width:92vw;justify-content:space-between}.delhi-briefing{min-width:0;width:min(92vw,360px);top:56%}.command-foot{font-size:0;gap:4px}.command-foot i{display:none}.command::before{background-position:66% center}.command::after{background:linear-gradient(#080910cc,#05090c66 25%,#05090cbb 70%,#05090c99)}}
+@media(max-height:570px){.delhi-briefing{min-width:280px}.delhi-briefing h1{font-size:16vh}.delhi-briefing p{font-size:13px;margin-bottom:12px}.choose-mode button,.delhi-briefing .deploy{height:40px}.choose-mode{margin-bottom:6px}.command-foot{font-size:0;gap:0}.command-foot>svg,.command-foot>i,.command-foot>strong{display:none}.delhi-briefing{top:56%}}
+@media (max-width: 640px), (max-height: 660px) {
+  .command:not(.touch-menu) { display: flex; flex-direction: column; overflow-y: auto; }
+  .command:not(.touch-menu) :is(.command-bar, .command-foot) { position: relative; flex: none; }
+  .command:not(.touch-menu) .delhi-briefing { position: static; transform: none; margin: auto var(--gutter); padding: 14px 0; }
+}

@@ -1,0 +1,184 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { OnlineSnapshot } from './protocol';
+import { startSolo } from './solo';
+import { createDelhiSquad, DELHI_SQUAD } from './delhiSquad';
+import { OnlineSimulation } from './simulation';
+import { enemyGenomeBudget, MAX_COMBAT_GENE_BUDGET } from '../game/enemyEvolution';
+import { activeHunter, HUNTER_ORDER } from './squadRoles';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('waits for control, pauses the bot and radar during map use, then resets on rematch', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('document', { hidden: false });
+  vi.spyOn(Math, 'random').mockReturnValue(0.25);
+  let state!: OnlineSnapshot;
+  const session = startSolo(connection => { state = connection.snapshot!; });
+  try {
+    vi.advanceTimersByTime(4200);
+    expect(state.phase).toBe('playing');
+    const initial = state.tick;
+    vi.advanceTimersByTime(4000);
+    expect(state.tick).toBe(initial);
+    session.setActive(true);
+    vi.advanceTimersByTime(5000);
+    expect(state.tick).toBeGreaterThan(initial);
+    const freeze = state;
+    session.setActive(false);
+    vi.advanceTimersByTime(15000);
+    expect(state).toBe(freeze);
+    session.setActive(true);
+    vi.advanceTimersByTime(90000);
+    expect(state.phase).toBe('finished');
+    expect(state.winner).toBe('p2');
+    session.rematch();
+    expect(state.phase).toBe('countdown');
+    expect(state.round).toBe(2);
+    expect(state.radar).toBeUndefined();
+    expect(state.players.map(player => player.lives)).toEqual([5, 5]);
+    vi.advanceTimersByTime(5000);
+    expect(state.phase).toBe('playing');
+    expect(state.players.map(player => player.z)).toEqual([136, -136]);
+  } finally {
+    session.leave();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([false, true])('keeps guards back and retries a loss at reduced power (infantry: %s)', infantry => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('document', { hidden: false });
+  vi.spyOn(Math, 'random').mockReturnValue(0.25);
+  let state!: OnlineSnapshot;
+  const session = startSolo(connection => { state = connection.snapshot!; }, true, infantry);
+  try {
+    expect(state).toMatchObject({ squad: true, generation: 1, retries: 0, squadHunter: 'p3', squadPower: 1 });
+    expect(state.players.map(player => player.name)).toEqual(['You', ...DELHI_SQUAD.map(member => member.name)]);
+    const start = state.players.map(player => [player.x, player.z]);
+    const lives = infantry ? [100, 55, 55, 55, 55, 55] : [5, 1, 1, 1, 1, 1];
+    expect(state.players.map(player => player.lives)).toEqual(lives);
+    session.setActive(true);
+    vi.advanceTimersByTime(8000);
+    expect(state.phase).toBe('playing');
+    const displacement = state.players.map((p, i) => Math.hypot(p.x - start[i][0], p.z - start[i][1]));
+    expect(displacement[2]).toBeGreaterThan(12);
+    for (const i of [1, 3, 4, 5]) expect(displacement[i]).toBeLessThan(30);
+    vi.advanceTimersByTime(90000);
+    expect(state.phase).toBe('finished');
+    expect(state.squadLeader?.hits).toBeGreaterThan(0);
+    session.rematch();
+    expect(state).toMatchObject({ round: 2, generation: 1, retries: 1, squadPower: 0.92, squadHunter: 'p3' });
+    expect(state.squadLeader).toBeUndefined();
+    expect(state.phase).toBe('countdown');
+    expect(state.players.map(player => player.lives)).toEqual(lives);
+    expect(state.players.map(player => [player.x, player.z])).toEqual(start);
+  } finally {
+    session.leave();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('uses actual hits to select squad parents and keeps the same specialists', () => {
+  const squad = createDelhiSquad('scoring');
+  const first = squad.genomes;
+  const sim = new OnlineSimulation('ABC123', 'delhi', true);
+  sim.state.events = DELHI_SQUAD.slice(-3).map(({ id }, i) => ({
+    id: i + 1, kind: 'hurt', owner: id, player: 'p1', x: 0, y: 0, z: 0,
+  }));
+  squad.observe(sim.state, 1 / 30);
+  squad.advance('p1');
+  expect(squad.progress()).toMatchObject({ generation: 2, retries: 0, squadPower: 1.05 });
+  expect(squad.progress().mutationPercent).toBeGreaterThan(0);
+  const donors = first.slice(-3).map(member => member.id);
+  squad.genomes.forEach((child, i) => {
+    expect(child.generation).toBe(2);
+    expect(child.role).toBe(first[i].role);
+    expect(child.parentIds[1]).toBeOneOf(donors);
+    expect(child.genes).not.toEqual(first[i].genes);
+    expect(enemyGenomeBudget(child)).toBeGreaterThan(enemyGenomeBudget(first[i]));
+  });
+});
+
+it('protects the current lineage on losses and draws, with bounded, gradual recovery', () => {
+  const squad = createDelhiSquad('retry');
+  const first = squad.genomes;
+  squad.advance(null);
+  expect(squad.progress()).toMatchObject({ generation: 1, retries: 1, squadPower: 1 });
+  for (let i = 0; i < 10; i++) squad.advance('p4');
+  expect(squad.genomes).toBe(first);
+  expect(squad.progress()).toEqual({ generation: 1, retries: 11, squadPower: 0.65, mutationPercent: 0 });
+  squad.advance('p1');
+  expect(squad.progress()).toMatchObject({ generation: 2, retries: 0, squadPower: 0.7 });
+  const fresh = createDelhiSquad('retry');
+  fresh.advance('p1');
+  expect(squad.genomes).toEqual(fresh.genomes);
+  const second = squad.genomes;
+  squad.advance('p3');
+  expect(squad.genomes).toBe(second);
+  expect(squad.progress()).toMatchObject({ generation: 2, retries: 1, squadPower: 0.65 });
+  for (let i = 0; i < 25; i++) squad.advance('p1');
+  expect(squad.progress()).toMatchObject({ generation: 27, retries: 0, squadPower: 1.5 });
+  for (const member of squad.genomes) expect(enemyGenomeBudget(member)).toBeLessThanOrEqual(MAX_COMBAT_GENE_BUDGET + 0.001);
+});
+
+it('promotes a single living hunter and skips eliminated guards', () => {
+  const rivals = DELHI_SQUAD.map(({id}) => ({id, lives: id === 'p4' ? 0 : 1}));
+  for (const id of HUNTER_ORDER.filter(id => id !== 'p4')) {
+    expect(activeHunter(rivals)).toBe(id);
+    rivals.find(p => p.id === id)!.lives = 0;
+  }
+  expect(activeHunter(rivals)).toBeUndefined();
+});
+
+it('ranks an engaged mortar guard above idle survivors and counts each event once', () => {
+  const squad = createDelhiSquad('artillery');
+  const sim = new OnlineSimulation('TEST04', 'delhi', true);
+  for (const { id, name } of DELHI_SQUAD) sim.join(id, name);
+  sim.state.events.push({ id: 1, kind: 'shot', owner: 'p6', weapon: 'mortar', x: 28, y: 1, z: 108 });
+  squad.observe(sim.state, 1);
+  sim.state.players.find(p => p.id === 'p6')!.lives = 0;
+  squad.observe(sim.state, 90);
+  expect(squad.leader()).toEqual({ name: 'Gunner', hits: 0, seconds: 1 });
+  sim.state.events.push({ id: 2, kind: 'hurt', owner: 'p6', player: 'p1', x: 0, y: 0, z: 0 });
+  squad.observe(sim.state, 0.1);
+  squad.observe(sim.state, 0.1);
+  expect(squad.leader().hits).toBe(1);
+});
+
+it.each([false, true])('advances once after a loss and then a win (infantry: %s)', infantry => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('document', { hidden: false });
+  // Stage the end-of-fight positions; let the actual winner check, countdown,
+  // solo controller and rematch sequence handle both outcomes.
+  const step = OnlineSimulation.prototype.step;
+  vi.spyOn(OnlineSimulation.prototype, 'step').mockImplementation(function(this: OnlineSimulation, dt) {
+    if (this.state.phase === 'playing') {
+      const lose = this.state.round === 1;
+      for (const p of this.state.players) if ((p.id === 'p1') === lose) p.lives = 0;
+    }
+    step.call(this, dt);
+  });
+  let state!: OnlineSnapshot;
+  const session = startSolo(connection => { state = connection.snapshot!; }, true, infantry);
+  try {
+    for (const winner of ['p2', 'p1']) {
+      session.setActive(true);
+      vi.advanceTimersByTime(4000);
+      expect(state).toMatchObject({ phase: 'finished', winner, generation: 1 });
+      session.rematch();
+      session.rematch();
+    }
+    expect(state).toMatchObject({ phase: 'countdown', round: 3, generation: 2, retries: 0, squadPower: 0.97 });
+    expect(state.mutationPercent).toBeGreaterThan(0);
+    expect(state.players.every(p => p.lives > 0)).toBe(true);
+  } finally {
+    session.leave();
+  }
+});

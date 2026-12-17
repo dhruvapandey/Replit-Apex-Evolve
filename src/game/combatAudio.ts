@@ -290,6 +290,38 @@ export function createCombatAudio() {
     }
   };
 
+  // A quiet, looping engine bed. Continuous pitch changes avoid replaying a
+  // sample every time the direction changes. It shares the platform mute bus.
+  let motor: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  let throttle = -1;
+  const drive = (speed: number) => {
+    if (!context || !master || speed === throttle) return;
+    if (!motor) {
+      if (speed < 0) return;
+      const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+      const pcm = buffer.getChannelData(0);
+      let exhaust = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        const t = i / context.sampleRate;
+        const phase = 2 * Math.PI * 38 * t + 0.18 * Math.sin(5 * Math.PI * t);
+        exhaust += 0.08 * (Math.random() - 0.5 - exhaust);
+        const pulses = Math.cos(phase) + 0.48 * Math.sin(2 * phase) + 0.23 * Math.cos(3 * phase);
+        pcm[i] = pulses * 0.29 + exhaust * (1.2 + 0.75 * Math.cos(phase * 0.5));
+      }
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.loop = true;
+      source.buffer = buffer;
+      gain.gain.value = 0;
+      source.connect(gain).connect(master);
+      source.start();
+      motor = { source, gain };
+    }
+    throttle = speed;
+    motor.source.playbackRate.setTargetAtTime(1 + Math.max(0,speed)*0.82, context.currentTime, 0.26);
+    motor.gain.gain.setTargetAtTime(speed < 0 ? 0 : 0.045 + speed*0.13, context.currentTime, 0.1);
+  };
+
   const toggleMuted = () => {
     userMuted = !userMuted;
     applyMasterVolume();
@@ -298,6 +330,8 @@ export function createCombatAudio() {
 
   const close = () => {
     unsubscribePlatformMute();
+    motor?.source.stop();
+    motor = null;
     if (context) void context.close();
     context = null;
     master = null;
@@ -305,5 +339,5 @@ export function createCombatAudio() {
     sampleRequests.clear();
   };
 
-  return { close, play, toggleMuted, unlock };
+  return { close, play, toggleMuted, unlock, drive };
 }

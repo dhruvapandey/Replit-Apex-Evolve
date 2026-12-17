@@ -1,4 +1,6 @@
-export type ArenaId = 'neon-bastion' | 'city-island';
+import { DELHI_ARENA } from './delhi';
+
+export type ArenaId = 'neon-bastion' | 'city-island' | 'delhi';
 
 export type CoverBlock = [
   x: number,
@@ -36,7 +38,7 @@ export type ArenaConfig = {
   surfaces: PlayableRect[];
   bounds: ArenaBounds;
   enemySpawnCoverIndices: number[];
-  rampBuildingIndices: [number, number];
+  rampBuildingIndices: number[];
   colors: {
     background: number;
     fog: number;
@@ -150,6 +152,7 @@ const sharedTopology = () => ({
 });
 
 export const ARENA_CONFIGS: Record<ArenaId, ArenaConfig> = {
+  delhi: DELHI_ARENA,
   'neon-bastion': {
     id: 'neon-bastion',
     name: 'Neon Bastion',
@@ -190,4 +193,5 @@ export const ARENA_CONFIGS: Record<ArenaId, ArenaConfig> = {
   },
 };
 
-export const ARENA_CHOICES = Object.values(ARENA_CONFIGS);
+// Legacy arenas have their own ramp and multi-opponent spawn requirements.
+export const ARENA_CHOICES = Object.values(ARENA_CONFIGS).filter((arena) => arena.id !== 'delhi');

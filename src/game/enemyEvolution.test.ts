@@ -18,6 +18,23 @@ describe('enemy combat evolution', () => {
     expect(founders.map((genome) => genome.role)).toEqual(ENEMY_ROLES);
   });
 
+  it('breeds a smaller seeded roster without introducing an extra specialist', () => {
+    const roles = ['marksman', 'sprinter', 'navigator', 'dodger', 'interceptor'] as const;
+    const founders = createFounderEnemyGenomes(createSeededRandom('delhi'), roles);
+    const scored = founders.map((genome, index) => ({ genome, fitness: index }));
+    const next = () => evolveEnemyGenomes(scored, createSeededRandom('delhi-next'), 2, { roles });
+    const { genomes } = next();
+    expect(genomes).toEqual(next().genomes);
+    expect(genomes.map(genome => genome.role)).toEqual(roles);
+    genomes.forEach((child, i) => {
+      expect(child.parentIds).toContain(founders[i].id);
+      expect(child.parentIds).toHaveLength(2);
+      expect(child.parentIds[1]).toBeOneOf(founders.slice(-3).map(parent => parent.id));
+      expect(enemyGenomeBudget(child)).toBeGreaterThan(enemyGenomeBudget(founders[i]));
+    });
+    expect(() => evolveEnemyGenomes(scored, createSeededRandom('classic'), 2)).toThrow('exactly 6');
+  });
+
   it('cross-breeds the strongest combatants into all six lineages', () => {
     const founders = createFounderEnemyGenomes(createSeededRandom('selection'));
     const scored = founders.map((genome, index) => ({ genome, fitness: index * 10 }));

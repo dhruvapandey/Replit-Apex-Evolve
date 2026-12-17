@@ -1,0 +1,140 @@
+/* Keep the form, consent choice and support action in the same scroll flow.
+   In a room only the panel scrolls; the game canvas stays at viewport size. */
+.duel-shell.touch-mode {
+  --room-x: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --room-top: env(safe-area-inset-top);
+  --room-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.duel-shell.touch-mode:not(.in-room) {
+  overscroll-behavior: contain;
+  padding-bottom: var(--room-bottom);
+}
+.touch-mode .online-header {
+  gap: 8px;
+  padding: var(--room-top) var(--room-x) 0;
+  height: calc(52px + var(--room-top));
+}
+.touch-mode .online-back, .touch-mode .online-text-button,
+.touch-mode .online-code button, .touch-mode .online-primary,
+.duel-shell.touch-mode .analytics-consent button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.touch-mode .online-room-form :is(input, select), .touch-mode .online-room-panel > input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  font-size: 17px;
+  scroll-margin-block: 16px;
+}
+.touch-mode .online-room-form label { margin: 12px 0 5px }
+.touch-mode .online-primary { padding: 10px 14px; margin-top: 15px }
+.touch-mode .online-form-divider { margin: 13px 0; font-size: 12px; color: #c7c6c1 }
+.touch-mode .online-form-note { margin-top: 12px }
+.touch-mode .online-join-form button { padding-inline: 14px }
+.touch-mode .online-room-panel, .touch-mode .online-room-form {
+  padding: clamp(15px, 5vw, 24px);
+  min-width: 0;
+}
+.touch-mode .online-room-panel h2, .touch-mode .online-room-form h2 {
+  font-size: clamp(28px, 8vw, 36px);
+  margin: 9px 0 14px;
+}
+.touch-mode .online-room-panel > p { margin-bottom: 14px }
+.touch-mode .online-text-button { padding: 9px; margin-top: 4px }
+.touch-mode .online-roster { margin: 10px 0 }
+.touch-mode .online-roster span { font-size: 16px; white-space: nowrap }
+.touch-mode .online-roster b { font-size: 12px }
+.touch-mode .online-code small { font-size: 12px }
+.touch-mode .online-code b { margin: 0 0 8px; font-size: 32px }
+.touch-mode .online-code button { font-size: 14px }
+.touch-mode .online-final-score span { font-size: 14px; overflow-wrap: anywhere }
+.touch-mode .online-final-score { margin: 14px 0 }
+.touch-mode .online-modal-wrap {
+  padding: max(10px, var(--room-top)) var(--room-x) var(--room-bottom);
+  overscroll-behavior: contain;
+}
+.touch-mode .online-room-panel { width: min(100%, 470px); margin: auto }
+.duel-shell.touch-mode .support-launcher {
+  position: static;
+  margin: 6px auto;
+  min-height: 44px;
+}
+.touch-mode.in-room .support-launcher {
+  position: absolute;
+  inset: auto 0 var(--room-bottom);
+  width: max-content;
+  margin: auto;
+}
+.touch-mode .online-modal-wrap:has(~ .support-launcher) {
+  bottom: calc(50px + var(--room-bottom));
+  padding-bottom: 6px;
+}
+.duel-shell.touch-mode .analytics-consent {
+  position: static;
+  margin: 12px auto;
+  width: min(480px, 92%);
+  padding: 12px;
+  box-shadow: none;
+}
+.duel-shell.touch-mode .analytics-consent p { font: 13px/1.4 Arial, sans-serif }
+.duel-shell.touch-mode .analytics-consent button { flex: 1; font: 700 14px var(--label); padding: 6px }
+.duel-shell.touch-mode .support-backdrop { padding: var(--room-top) var(--room-x) var(--room-bottom) }
+.duel-shell.touch-mode .support-dialog {
+  max-height: min(92dvh, 100%);
+  width: min(100%, 760px);
+  padding: 24px 16px;
+  clip-path: none;
+}
+.duel-shell.touch-mode .support-close { width: 44px; height: 44px; font-size: 28px; right: 2px; top: 2px }
+.duel-shell.touch-mode .support-dialog .overline { padding-right: 32px }
+.duel-shell.touch-mode .upi-method .upi-deep-link { display: block }
+
+@media (max-width: 850px), (max-height: 600px) {
+  .touch-mode .online-intro { display: none }
+  .touch-mode .online-lobby {
+    grid-template-columns: minmax(0, 1fr);
+    margin: clamp(12px, 4dvh, 36px) auto;
+    width: min(480px, 100% - 2 * var(--room-x));
+  }
+}
+@media (max-width: 410px) {
+  .touch-mode .online-network { display: none }
+}
+
+/* In landscape the software keyboard can leave only a few rows visible. */
+@media (min-width: 560px) and (max-height: 600px) {
+  .touch-mode .online-lobby {
+    width: min(700px, 100% - 2 * var(--room-x));
+    max-width: none;
+    margin: 8px auto;
+  }
+  .touch-mode .online-room-form, .touch-mode .online-room-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    padding: 12px 16px;
+    align-items: center;
+  }
+  .duel-shell.touch-mode :is(.online-room-form, .online-room-panel) > * { margin: 0 }
+  .touch-mode .online-room-form > .online-eyebrow { display: none }
+  .touch-mode .online-room-form :is(h2, p) { grid-column: 1 / -1 }
+  .touch-mode .online-room-form label[for=online-arena] { grid-area: 2 / 2 }
+  .touch-mode .online-room-form .online-primary { grid-area: 4 / 1 / span 2; align-self: end }
+  .touch-mode .online-room-panel > :is(.online-eyebrow, h2, p, .online-roster, .squad-leader) { grid-column: 1 }
+  .touch-mode .online-room-panel > :is(.online-code, .online-final-score) { grid-area: 1 / 2 / span 3 }
+  .touch-mode .online-room-panel > :is(input, button, .online-rematch-note) { grid-column: 2 }
+  .touch-mode .online-room-panel {
+    grid-auto-flow: dense;
+    width: min(700px, 100%);
+    margin: auto;
+    row-gap: 6px;
+    padding-block: 9px;
+  }
+  .touch-mode .online-room-panel > h2, .touch-mode .online-room-form > h2 { font-size: 26px }
+  .touch-mode .online-room-panel > p { font-size: 13px; line-height: 1.35 }
+  .touch-mode .online-room-panel .squad-leader { padding-block: 5px; font-size: 14px }
+  .touch-mode .online-roster > div { padding: 6px 0 }
+  .touch-mode .online-code { padding: 6px }
+  .touch-mode .online-code b { margin-bottom: 3px; font-size: 26px }
+}

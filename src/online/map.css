@@ -1,0 +1,9 @@
+.city-map{position:relative;box-shadow:0 4px 24px #0005;outline:1px solid #fff5;color:#fff;font:600 13px var(--label);letter-spacing:.08em}
+.city-map.expanded{width:min(100%,50vh);margin:auto}
+.city-map svg{display:block;width:100%;aspect-ratio:1}
+.city-map>b{position:absolute;top:4px;left:5px;background:#101416da;padding:2px 5px;pointer-events:none}
+.city-names{font:600 11px var(--label);fill:white;letter-spacing:1px;paint-order:stroke;stroke:#101820;stroke-width:3}
+.city-callsign{font:700 12px var(--label);letter-spacing:.45px;text-transform:uppercase;pointer-events:none}
+.city-cover{color:#54e6d0;stroke-linejoin:round;stroke-linecap:square}
+.radar-label{background:#101316db;padding:6px 9px;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.radar-label span:first-child{color:var(--gold)}
