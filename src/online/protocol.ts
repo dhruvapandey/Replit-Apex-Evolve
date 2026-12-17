@@ -1,6 +1,7 @@
 import type { ArenaId } from '../game/arenas';
 import type { BuildingBreach } from '../game/breaching';
 import type { XzPoint } from '../game/physics';
+import type { DELHI_SQUAD } from './squadRoles';
 
 export const ONLINE_PROTOCOL_VERSION = 1;
 export const ONLINE_TICK_RATE = 30;
@@ -118,6 +119,9 @@ export type OnlineSnapshot = {
   code: string;
   arenaId: ArenaId;
   squad?: boolean;
+  /** Present only in a local duel. Human rooms never receive an AI role. */
+  duelRole?: typeof DELHI_SQUAD[number]['role'];
+  nextRival?: string;
   /** Evolve progress is independent of round, which identifies each attempt. */
   generation?: number;
   retries?: number;

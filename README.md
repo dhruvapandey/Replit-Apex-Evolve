@@ -36,6 +36,18 @@ and 90 pistol rounds in total per round. In Evolve you get the same supply;
 each bot gets 60 and 30. Empty guns switch automatically when no spares remain.
 The knife makes a short forward sweep on left click or **Slash**.
 
+### Delhi · AI duel
+
+In infantry and tank duels, a shuffled rotation gives each of the five
+specialists a turn. Win to evolve the roster and add five percentage points
+of AI power. A loss lowers power by eight points for a retry of the same
+generation. Draws keep the current power. The range is 65–150%. The results
+screen names your next rival. Returning to the menu starts a fresh run.
+
+In infantry AI matches, press **M** and select a teal bracket to route to
+cover. The bracket opens toward the entrance. Moving cars are scenery, not
+solid cover. Online human opponents don't use AI difficulty or specialist rules.
+
 ### Delhi · Infantry · Evolve 1v5
 
 The Scout hunts first, followed by the Flanker. Track down the other three guards

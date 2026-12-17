@@ -51,12 +51,12 @@ const infantryTouchControls = [
 ];
 type Mode = 'solo' | 'squad' | 'online';
 const tankBrief = {
-  solo: 'Hunt your rival across the Yamuna. Every four seconds, radar reveals both tanks. Five hits decide the duel.',
+  solo: 'Five hits decide the duel. Face a different specialist each round. Win to evolve the rivals, lose for an easier retry.',
   squad: 'Five lives. One hit per enemy. One tank hunts you, four guard their sectors. Watch for mortar fire. Win to evolve the squad, lose for an easier retry.',
   online: 'Invite a friend to a private Delhi duel. You each have five lives. Radar updates every four seconds.',
 };
 const infantryBrief = {
-  solo: 'Hunt one rival on foot. You each have 100 HP, an AK-47 and a P9 pistol. Run out of ammo and you’ll draw your knife.',
+  solo: 'One rival, 100 HP each. Use the hideouts. Win to face a stronger generation, lose for an easier retry against a different specialist.',
   squad: 'Move left for cover. Scout and Flanker hunt in turn. Find the three guards. Move after a kill: fallen enemies can give your position away.',
   online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47, a P9 and a knife. Radar scans every four seconds.',
 };
@@ -144,10 +144,11 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
         <div className="operation">Operation Delhi</div>
         <h2>{panel === 'map' ? 'Tactical map' : panel === 'settings' ? 'Settings' : infantry ? 'Infantry controls' : 'Tank controls'}</h2>
         {panel === 'map' ? <>
-          <CityMap expanded previewInfantry={infantry} previewSquad={mode === 'squad'}/>
-          <p>{mode === 'squad' ? <>The white ring marks the hunter. {infantry
-            ? <span className="city-cover">Teal brackets mark hideouts. The open side faces the entrance.</span>
-            : 'The other four guard their sectors.'}</> : 'Three bridges connect the riverbanks.'} Radar updates every four seconds. {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
+          <CityMap expanded previewInfantry={infantry} previewSquad={mode === 'squad'} previewDuel={mode === 'solo'}/>
+          <p>{mode === 'squad' ? 'The white ring marks the hunter. ' : 'Three bridges connect the riverbanks. '}
+            {infantry && mode !== 'online' && <span className="city-cover">Teal brackets mark hideouts. The open side faces the entrance. </span>}
+            {mode === 'squad' && !infantry && 'The other four guard their sectors. '}
+            Radar updates every four seconds. {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
         </> : panel === 'controls' ? <div className="key-list">
           {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>{hint}</div>)}
         </div> : <div className="key-list">

@@ -14,6 +14,7 @@ type Props = {
   expanded?: boolean;
   previewInfantry?: boolean;
   previewSquad?: boolean;
+  previewDuel?: boolean;
   touch?: boolean;
   waypoint?: XzPoint;
   onPin?: (point: XzPoint) => void;
@@ -68,11 +69,11 @@ function labelPositions(points: XzPoint[], self: XzPoint, cover: boolean, waypoi
 }
 
 export function CityMap({
-  snapshot, playerId = 'p1', expanded, waypoint, onPin, touch, previewInfantry = false, previewSquad = false,
+  snapshot, playerId = 'p1', expanded, waypoint, onPin, touch, previewInfantry = false, previewSquad = false, previewDuel = false,
 }: Props) {
   const grid = useId();
   const squad = snapshot ? snapshot.squad : previewSquad;
-  const cover = snapshot ? hasHideouts(snapshot) : previewSquad && previewInfantry;
+  const cover = snapshot ? hasHideouts(snapshot) : (previewSquad || previewDuel) && previewInfantry;
   const names = cover ? coverDistricts : districts;
   const hunterId = snapshot ? snapshot.squadHunter : previewSquad ? HUNTER_ORDER[0] : undefined;
   const self = snapshot?.players.find(p => p.id === playerId) ?? previewSpawn('p1', previewInfantry);
@@ -85,12 +86,12 @@ export function CityMap({
   const markers = contacts.map(contact => ({ ...contact, unit: squad ? specialist(contact.id) : undefined }));
   const hunter = markers.find(contact => contact.id === hunterId);
   const labels = expanded && squad ? labelPositions(markers, self, cover, waypoint) : [];
-  const description = squad
+  const description = (squad
     ? 'Colored dots mark ' + (snapshot ? 'last radar fixes' : 'starting positions') + ': '
       + (markers.map(m => m.unit?.name).join(', ') || 'none') + '.'
       + (hunter ? ' The white ring marks the active hunter, ' + hunter.unit?.name + '.' : '')
-      + (cover ? ' Teal brackets mark hideouts and open toward the entrance.' : '')
-    : snapshot ? 'Red dots mark your rivals’ last known positions.' : 'Red dots mark rival starting positions.';
+    : snapshot ? 'Red dots mark your rivals’ last known positions.' : 'Red dots mark rival starting positions.')
+    + (cover ? ' Teal brackets mark hideouts and open toward the entrance.' : '');
   const age = snapshot?.radar ? snapshot.time - snapshot.radar.time : 0;
   const goal = waypoint ?? signal;
   const route = snapshot && goal ? delhiRoute(self, goal, snapshot.buildings, cover) : [];

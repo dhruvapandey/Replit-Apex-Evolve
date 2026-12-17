@@ -4,7 +4,8 @@ import { startSolo } from './solo';
 import { createDelhiSquad, DELHI_SQUAD } from './delhiSquad';
 import { OnlineSimulation } from './simulation';
 import { enemyGenomeBudget, MAX_COMBAT_GENE_BUDGET } from '../game/enemyEvolution';
-import { activeHunter, HUNTER_ORDER } from './squadRoles';
+import { activeHunter, duelRotation, HUNTER_ORDER } from './squadRoles';
+import { hasHideouts } from '../game/delhiHideouts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -151,7 +152,41 @@ it('ranks an engaged mortar guard above idle survivors and counts each event onc
   expect(squad.leader().hits).toBe(1);
 });
 
-it.each([false, true])('advances once after a loss and then a win (infantry: %s)', infantry => {
+it('shuffles all five specialists with no back-to-back repeats across bags', () => {
+  function order(seed: string) {
+    const rotation = duelRotation(seed);
+    return Array.from({ length: 50 }, () => {
+      const { index, nextName } = rotation;
+      rotation.rotate();
+      expect(rotation.index).not.toBe(index);
+      expect(DELHI_SQUAD[rotation.index].name).toBe(nextName);
+      return index;
+    });
+  }
+  const first = order('replay');
+  expect(order('replay')).toEqual(first);
+  expect(order('another')).not.toEqual(first);
+  for (let i = 0; i < first.length; i += 5) expect(new Set(first.slice(i, i + 5)).size).toBe(5);
+});
+
+it('credits a solo rival in p2 to its actual lineage and retains evidence across retries', () => {
+  const squad = createDelhiSquad('duel', true);
+  const game = new OnlineSimulation('DUE123', 'delhi', false, true);
+  game.state.duelRole = 'dodger';
+  game.state.events.push({ kind: 'hurt', owner: 'p2', player: 'p1', id: 1, x: 0, y: 1, z: 0 });
+  squad.observe(game.state, 0.1);
+  squad.advance('p2', true);
+  expect(squad.leader()).toMatchObject({ name: 'Dodger', hits: 1 });
+  game.state.duelRole = 'marksman';
+  game.state.events = [];
+  const first = squad.genomes;
+  squad.advance('p1', true);
+  expect(squad.genomes.some(g => g.parentIds[1] === first[3].id)).toBe(true);
+  expect(squad.leader().hits).toBe(0);
+});
+
+it.each([[false, false], [false, true], [true, false], [true, true]])(
+  'advances once after a loss and then a win (squad: %s, infantry: %s)', (squad, infantry) => {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('document', { hidden: false });
@@ -166,14 +201,28 @@ it.each([false, true])('advances once after a loss and then a win (infantry: %s)
     step.call(this, dt);
   });
   let state!: OnlineSnapshot;
-  const session = startSolo(connection => { state = connection.snapshot!; }, true, infantry);
+  const session = startSolo(connection => { state = connection.snapshot!; }, squad, infantry);
   try {
     for (const winner of ['p2', 'p1']) {
       session.setActive(true);
       vi.advanceTimersByTime(4000);
       expect(state).toMatchObject({ phase: 'finished', winner, generation: 1 });
+      const { nextRival } = state;
+      if (!squad) {
+        expect(state.players).toHaveLength(2);
+        expect(nextRival).toBeTruthy();
+        expect(nextRival).not.toBe(state.players[1].name);
+      }
       session.rematch();
       session.rematch();
+      if (!squad) {
+        expect(state.players[1].name).toBe(nextRival);
+        expect(DELHI_SQUAD.find(s => s.role === state.duelRole)?.name).toBe(nextRival);
+        expect(hasHideouts(state)).toBe(infantry);
+        expect(state.players[1].lives).toBe(infantry ? 100 : 5);
+        expect(state.squadHunter).toBeUndefined();
+      }
+      if (winner === 'p2') expect(state).toMatchObject({ generation: 1, retries: 1, squadPower: 0.92 });
     }
     expect(state).toMatchObject({ phase: 'countdown', round: 3, generation: 2, retries: 0, squadPower: 0.97 });
     expect(state.mutationPercent).toBeGreaterThan(0);

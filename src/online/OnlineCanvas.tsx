@@ -98,12 +98,12 @@ export function OnlineCanvas(props: Props) {
     const city = arenaId === 'delhi' ? createDelhiWorld(scene, hideouts) : null;
     const effects3D = city ? createDelhiEffects(scene, infantry) : null;
     const combatAudio = infantry ? null : createCombatAudio();
-    const traffic = city && combatAudio && callbacks.current.solo ? createDelhiTraffic(scene, event => {
+    const traffic = city && (infantry || callbacks.current.solo) ? createDelhiTraffic(scene, event => {
       effects3D?.event(event);
       const player = callbacks.current.snapshot.players[0];
       const distance = Math.hypot(player.x-event.x, player.z-event.z);
-      combatAudio.play(event.kind === 'blast' ? 'explosion' : 'tank-hit', .55 * soundVolumeForDistance(distance));
-    }) : null;
+      combatAudio?.play(event.kind === 'blast' ? 'explosion' : 'tank-hit', .55 * soundVolumeForDistance(distance));
+    }, infantry) : null;
     const patrols = !infantry && effects3D && callbacks.current.snapshot.squad
       ? createPatrolVisuals(scene, effects3D.event, setPatrolsCleared) : null;
     const world = city ?? createOnlineWorld(scene, arenaId);

@@ -17,10 +17,14 @@ describe('Delhi radar', () => {
     expect(duel).toContain('fill="#ff493c"');
     expect(duel).not.toContain('hunter');
     expect(duel).not.toContain('city-cover');
+    const solo = renderToStaticMarkup(<CityMap expanded previewInfantry={infantry} previewDuel/>);
+    expect(solo.includes('Teal brackets mark hideouts')).toBe(infantry);
+    expect(solo).not.toContain('hunter');
   });
 
-  it('shows nearby cover on radar and all hideouts on the tactical map in infantry 1v5', () => {
-    const game = new OnlineSimulation('123456', 'delhi', true, true);
+  it.each([true, false])('shows nearby infantry cover on radar and all hideouts on the map (squad: %s)', squad => {
+    const game = new OnlineSimulation('123456', 'delhi', squad, true);
+    if (!squad) game.state.duelRole = 'dodger';
     game.join('p1', 'Player');
     const snapshot = game.snapshot();
     const radar = renderToStaticMarkup(<CityMap snapshot={snapshot}/>);

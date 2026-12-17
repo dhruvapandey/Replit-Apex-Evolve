@@ -58,15 +58,20 @@ export function createDelhiSquad(seed: string, infantry = false) {
       return {name: DELHI_SQUAD[i].name, hits: results[i].hits, seconds: Math.round(results[i].survived)};
     },
     observe(state: OnlineSnapshot, dt: number) {
+      // In duels each specialist takes a turn in seat p2. Credit the active
+      // lineage, not the Sentinel that uses that seat in squad matches.
+      const duel = state.duelRole;
       DELHI_SQUAD.forEach(({ id }, i) => {
-        const self = state.players.find(p => p.id === id);
+        if (duel && roles[i] !== duel) return;
+        const self = state.players.find(p => p.id === (duel ? 'p2' : id));
         if (self?.lives) results[i].survived += dt;
       });
       // Events are a rolling buffer; count each hit once even during catch-up.
       for (const event of state.events) {
         if (event.id <= lastEventId) continue;
         lastEventId = event.id;
-        const index = DELHI_SQUAD.findIndex(member => member.id === event.owner);
+        const index = duel ? (event.owner === 'p2' ? roles.indexOf(duel) : -1)
+          : DELHI_SQUAD.findIndex(member => member.id === event.owner);
         if (index < 0) continue;
         if (event.kind === 'shot' && (event.weapon === 'cannon' || event.weapon === 'mortar'
           || event.weapon === 'rifle' || event.weapon === 'pistol' || event.weapon === 'knife')) {
@@ -75,7 +80,7 @@ export function createDelhiSquad(seed: string, infantry = false) {
         if (event.kind === 'hurt' && event.player === 'p1') results[index].hits++;
       }
     },
-    advance(winner: PlayerId | null) {
+    advance(winner: PlayerId | null, duel = false) {
       squadPower = nextSquadPower(squadPower, winner);
       if (winner === 'p1') {
         const scored = genomes.map((genome, i) => ({ genome, fitness: score(i) }));
@@ -104,7 +109,8 @@ export function createDelhiSquad(seed: string, infantry = false) {
       } else {
         retries++;
       }
-      results.forEach(result => { result.hits = result.shots = result.survived = 0; });
+      // Preserve evidence from earlier duels until the generation is cleared.
+      if (!duel || winner === 'p1') results.forEach(result => { result.hits = result.shots = result.survived = 0; });
       lastEventId = 0;
     },
   };

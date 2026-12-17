@@ -99,7 +99,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const roundTracked = useRef('');
   const resultTracked = useRef('');
   const playing = status === 'connected' && snapshot?.phase === 'playing';
-  const incoming = playing && squad && infantry && !mapOpen && self
+  const incoming = playing && solo && infantry && !mapOpen && self
     ? incomingFlashSeconds(snapshot.projectiles, self) : undefined;
   const busy = status === 'connecting' || status === 'reconnecting';
   const inRoom = snapshot !== null && playerId !== null;
@@ -282,11 +282,11 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           </button>}
           <div className="online-hud" data-game-ui>
             <PlayerStatus label={solo ? 'YOU' : self.name} value={self.lives} health={infantry} />
-            <div className="online-match-hud"><small>{squad ? 'EVOLVE 1V5' : solo ? 'AI DUEL' : 'ONLINE 1V1'}</small><b>{squad ? 'GEN' : 'ROUND'} {String(snapshot.generation ?? snapshot.round).padStart(2, '0')}</b><span>{ARENA_CONFIGS[snapshot.arenaId].name}</span></div>
+            <div className="online-match-hud"><small>{squad ? 'EVOLVE 1V5' : solo ? 'AI DUEL' : 'ONLINE 1V1'}</small><b>{solo ? 'GEN' : 'ROUND'} {String(snapshot.generation ?? snapshot.round).padStart(2, '0')}</b><span>{ARENA_CONFIGS[snapshot.arenaId].name}</span></div>
             {squad ? <SquadStatus snapshot={snapshot}/> :
               <PlayerStatus rival label={opponent?.name ?? 'WAITING FOR RIVAL'} value={rivalLives} health={infantry} />}
           </div>
-          {squad && !mapOpen && snapshot.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId)
+          {solo && !mapOpen && snapshot.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId)
             && <div className="mortar-alert" role="status">Incoming mortar · Move</div>}
           {incoming !== undefined && <div className="mortar-alert" role="alert">
             Flash · Take cover <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span>
@@ -301,14 +301,16 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           {mapOpen && playing && <div className="field-overlay" data-game-ui>
             <section className={squad ? 'field-sheet squad-sheet' : 'field-sheet'} role="dialog" aria-modal="true" aria-label="Tactical map">
               <button className="field-close" aria-label="Back to duel" onClick={closeMap}><X/></button>
-              <div className="operation">{squad ? 'Evolution paused' : solo ? 'Duel paused' : 'Live duel'}</div>
+              <div className="operation">{squad ? 'Evolution paused' : solo
+                ? <>{opponent?.name} · Gen {snapshot.generation} · {Math.round((snapshot.squadPower ?? 1) * 100)}% power</>
+                : 'Live duel'}</div>
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
               <p>Gold is you. {squad ? infantry && !snapshot.squadHunter
                 ? 'The remaining guards hold their sectors. Find them using the radar.'
                 : 'The white ring marks the current hunter on the last radar sweep.' : 'Red marks the last radar sweep.'}{' '}
-                {waypoint ? 'Blue marks your route.' : squad && infantry
+                {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}
               </p>
@@ -350,19 +352,19 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           {snapshot.phase === 'finished' && status === 'connected' && (
             <section className="online-modal-wrap" data-game-ui>
               <div className={`online-room-panel online-result ${snapshot.winner === playerId ? 'won' : 'lost'}`}>
-                <span className="online-eyebrow">{squad ? <>Generation {snapshot.generation} · Attempt {(snapshot.retries ?? 0) + 1}</> : <>DUEL ROUND {snapshot.round} COMPLETE</>}</span>
+                <span className="online-eyebrow">{solo ? <>Generation {snapshot.generation} · Attempt {(snapshot.retries ?? 0) + 1}</> : <>DUEL ROUND {snapshot.round} COMPLETE</>}</span>
                 <h2>{snapshot.winner === playerId ? 'YOU WON' : snapshot.winner ? 'YOU LOST' : 'DRAW'}</h2>
                 {snapshot.squadLeader && <div className="squad-leader">
                   <span>TOP RIVAL · {snapshot.squadLeader.name}</span>
                   {snapshot.squadLeader.hits} {snapshot.squadLeader.hits === 1 ? 'hit' : 'hits'} · {snapshot.squadLeader.seconds}s survived
                 </div>}
-                {squad ? <SquadDebrief snapshot={snapshot}/> : <p>{snapshot.reason || (!snapshot.winner ? 'Both players went down together. Play again?' : snapshot.winner === playerId ? 'Arena secured. Give your rival another chance?' : 'Your rival held the arena. Ready for a rematch?')}</p>}
+                {solo ? <SquadDebrief snapshot={snapshot}/> : <p>{snapshot.reason || (!snapshot.winner ? 'Both players went down together. Play again?' : snapshot.winner === playerId ? 'Arena secured. Give your rival another chance?' : 'Your rival held the arena. Ready for a rematch?')}</p>}
                 <div className="online-final-score">
                   <span>{squad && !infantry ? 'Lives left' : self.name}<b>{self.lives}{infantry && ' HP'}</b></span>
                   <i>:</i>
                   <span>{squad ? 'Hostiles left' : opponent?.name ?? 'Rival'}<b>{rivalLives ?? 0}{infantry && !squad && ' HP'}</b></span>
                 </div>
-                <button className="online-primary" disabled={self.ready || !opponent?.connected} onClick={rematch}>{squad ? snapshot.winner === playerId ? 'NEXT GENERATION' : 'RETRY GENERATION' : self.ready ? 'REMATCH REQUESTED' : 'REMATCH'}{!touch && !self.ready && '  [ENTER]'} <span>↗</span></button>
+                <button className="online-primary" disabled={self.ready || !opponent?.connected} onClick={rematch}>{solo ? snapshot.winner === playerId ? 'NEXT GENERATION' : 'RETRY GENERATION' : self.ready ? 'REMATCH REQUESTED' : 'REMATCH'}{!touch && !self.ready && '  [ENTER]'} <span>↗</span></button>
                 {opponent?.ready && !self.ready && <p className="online-rematch-note">Your rival is ready for another round.</p>}
                 <button className="online-text-button" onClick={leave}>{solo ? 'MAIN MENU' : 'LEAVE ROOM'}</button>
               </div>

@@ -1,7 +1,7 @@
 import type { XzPoint } from './physics';
 
-export function hasHideouts(state: {arenaId: string; infantry?: boolean; squad?: boolean}) {
-  return state.arenaId === 'delhi' && !!state.infantry && !!state.squad;
+export function hasHideouts(state: {arenaId: string; infantry?: boolean; squad?: boolean; duelRole?: string}) {
+  return state.arenaId === 'delhi' && !!state.infantry && !!(state.squad || state.duelRole);
 }
 
 const directions = {

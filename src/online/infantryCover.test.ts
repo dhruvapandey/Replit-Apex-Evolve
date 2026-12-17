@@ -22,8 +22,10 @@ function deploy() {
   return game;
 }
 
-it('only changes the map for Delhi infantry squads', () => {
+it('enables cover for Delhi infantry AI duels and squads without changing human rooms or tank maps', () => {
   expect(hasHideouts(deploy().state)).toBe(true);
+  expect(hasHideouts({ arenaId: 'delhi', infantry: true, duelRole: 'navigator' })).toBe(true);
+  expect(hasHideouts({ arenaId: 'delhi', duelRole: 'navigator' })).toBe(false);
   expect(hasHideouts({ arenaId: 'delhi', squad: true })).toBe(false);
   expect(hasHideouts({ arenaId: 'delhi', infantry: true })).toBe(false);
   expect(hasHideouts({ arenaId: 'city-island', infantry: true, squad: true })).toBe(false);

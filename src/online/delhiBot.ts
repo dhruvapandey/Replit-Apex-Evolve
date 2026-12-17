@@ -4,6 +4,7 @@ import { tankPositionBlocked, type XzPoint } from '../game/physics';
 import { specialistProfile } from '../game/enemyAi';
 import { founderAmbush, type DelhiGenome } from './delhiSquad';
 import { delhiRoute, delhiVisible } from './delhiNavigation';
+import { duelCover, duelUtility, screenStep } from './duelTactics';
 import { eyeHeight, INFANTRY, usableWeapon } from './infantry';
 import { disorientedRun } from './infantryDisorientation';
 import { ambushPost, casualtyWatch } from './infantryTactics';
@@ -29,10 +30,11 @@ function approach(self: XzPoint, fix: XzPoint, state: OnlineSnapshot, offset: nu
     { x: fix.x, z: fix.z - offset }, { x: fix.x, z: fix.z + offset },
     { x: fix.x - offset, z: fix.z }, { x: fix.x + offset, z: fix.z },
   ];
-  const walls = delhiWalls(state.buildings);
+  const hideouts = hasHideouts(state);
+  const walls = delhiWalls(state.buildings, hideouts);
   return streets.filter(point => Math.max(Math.abs(point.x), Math.abs(point.z)) < DELHI_LIMIT - 2
     && !tankPositionBlocked(point, DELHI_WATER) && !tankPositionBlocked(point, walls)
-    && delhiVisible(point, fix, state.buildings))
+    && delhiVisible(point, fix, state.buildings, state.smokes, hideouts))
     .sort((a, b) => distance(a, self) - distance(b, self))[0] ?? fix;
 }
 
@@ -57,6 +59,9 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
   let post: ReturnType<typeof ambushPost>;
   let watch: ReturnType<typeof casualtyWatch> | undefined;
   let panic: ReturnType<typeof disorientedRun> | undefined;
+  let cover: ReturnType<typeof duelCover> | undefined;
+  let utility: ReturnType<typeof duelUtility> | undefined;
+  let screen: ReturnType<typeof screenStep> | undefined;
 
   return (state: OnlineSnapshot): OnlineInput => {
     const input = emptyOnlineInput(++seq);
@@ -67,13 +72,14 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     const time = state.time;
     const infantry = self.infantry;
     if (infantry) input.weapon = usableWeapon(infantry, 'rifle');
-    const role = state.squad ? specialty : undefined;
-    const stats = state.squad ? genes : undefined;
+    const duel = state.duelRole;
+    const role = duel ?? (state.squad ? specialty : undefined);
+    const stats = duel && specialty !== duel ? specialistProfile(duel) : role ? genes : undefined;
     const power = stats ? state.squadPower ?? 1 : 1;
-    const pace = stats ? Math.min(1, (0.4 + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0)) * Math.sqrt(power)) : 1;
+    const pace = stats ? Math.min(1, ((duel ? 0.62 : 0.4) + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0)) * Math.sqrt(power)) : 1;
     const space = stats ? 49 + 24 * (stats.coverDiscipline - stats.aggression)
       + (role === 'marksman' ? 22 : role === 'sprinter' ? -10 : 0) : 72;
-    const standoff = infantry ? space * 0.46 : space;
+    const standoff = (space + (duel ? 19 : 0)) * (infantry ? 0.46 : 1);
     if (round !== state.round || time < lastTime) {
       round = state.round;
       route = [];
@@ -82,7 +88,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       lastSeen = undefined;
       lastCorner = undefined;
       home = { x: self.x, z: self.z };
-      if (hasHideouts(state)) {
+      if (state.squad && hasHideouts(state)) {
         post = ambushPost(home, ambush);
         watch = casualtyWatch(ambush);
       }
@@ -91,12 +97,17 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       nextRoute = nextAction = nextFlash = 0;
       nextMortar = time + 6;
       seed = [...state.code].reduce((n, c) => n + c.charCodeAt(0), round) + Number(id[1]) - 2;
+      if (duel && stats) {
+        cover = infantry ? duelCover(duel, stats, seed) : undefined;
+        utility = duelUtility(duel, seed);
+        screen = screenStep(seed);
+      }
       // Mix the opening crossing by round; don't march down the same road
       // every rematch. Abandon the detour when the other tank comes into view.
       const side = Math.sign(self.x);
       // Approach the central bridge by different lanes in a foot duel.
       // The outer bridges are viable for squad flanks, but too far for one runner.
-      crossing = stats ? undefined : infantry
+      crossing = state.squad ? undefined : infantry
         ? [{ x: 0, z: 0 }, { x: 29, z: -54 }, { x: 0, z: 9 }][seed % 3]
         : { x: 0, z: [0, 108, -108][seed % 3] * side };
     }
@@ -115,12 +126,12 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (self.blind > 0) return input;
 
     const hideouts = hasHideouts(state);
-    const guard = !!stats && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id;
+    const guard = !!state.squad && !!stats && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id;
     const inSight = self.smoked <= 0 && delhiVisible(self, target, state.buildings, state.smokes, hideouts);
     const radius = (role === 'marksman' ? 92 : 62) * (infantry ? 0.7 : 1);
     const visible = inSight && (!guard || distance(home, target) <= radius);
     // Seeing the other bank doesn't mean we can drive straight there.
-    const closing = !!stats && !guard && visible && distance(self, target) > standoff + 22;
+    const closing = !!stats && !guard && visible && distance(self, target) > (duel ? 150 : standoff + 22);
     if (role === 'artillery' && !infantry && inSight && !visible) {
       lastSeen = { x: target.x, z: target.z, time };
     }
@@ -236,7 +247,11 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       input.moveZ = (post.z - self.z) * scale;
       lookAt = fix ?? post;
     }
-    if ((!visible && !guard) || closing) {
+    const inDuelCover = contact && !burst && cover?.(self, state, input, contact, visible, pace, shots);
+    if (inDuelCover) {
+      lookAt = contact;
+      nextRoute = 0;
+    } else if ((!visible && !guard) || closing) {
       const destination = closing ? target : fix;
       if (!destination) return input;
       // Briefly hold the corner if the other player ducks out of view,
@@ -254,7 +269,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
         nextRoute = 0;
       }
       if (time >= nextRoute) {
-        const goal = stats ? destination : crossing ?? (distance(self, destination) > 40
+        const goal = state.squad ? destination : crossing ?? (distance(self, destination) > 40
           ? approach(self, destination, state, standoff + 16) : destination);
         route = delhiRoute(self, goal, state.buildings, hideouts).slice(1);
         nextRoute = time + (stats ? (1.15 - 0.7 * stats.navigation) * (role === 'navigator' ? 0.5 : 1) / power : 0.55);
@@ -270,13 +285,22 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
         if (role === 'sprinter' || (role === 'navigator' && route.length > 1)) input.sprint = true;
       }
     }
+    if (contact && !visible && state.smokes.length && screen?.(self, state, input, contact, pace)) {
+      lookAt = contact;
+      nextRoute = 0;
+    }
     if (!lookAt) return input;
 
-    const inCover = guard && post?.(self, state, input, contact, visible, pace);
+    const inCover = inDuelCover || (guard && post?.(self, state, input, contact, visible, pace));
     if (stats && !inCover) steerSquad(input, self, state, guard ? home : undefined,
       role === 'dodger' && !infantry ? (0.24 + stats.evasion * 0.4) * power : 0);
 
     const traverse = (stats ? 1.5 + stats.projectileSpeed / 10 : 3.7) * dt * power;
+    if (contact && !burst && time >= nextAction
+      && utility?.(self, state, input, contact, visible, shots, traverse)) {
+      if (input.flash || input.smoke) nextAction = time + 1.45;
+      return input;
+    }
     // Fire a single physical arc on a recent fix. The simulation owns roof
     // collisions, blast cover, flight time and ammunition, just as for p1.
     if (role === 'artillery' && !infantry && stats && self.mortarAmmo && !self.mortarCooldown
@@ -315,7 +339,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       if (time < nextAction || error > 0.07) return input;
       // On foot the gunner screens a long approach or reload, and opens a
       // close engagement with a flash at its fixed throw distance.
-      if (role === 'artillery' && time >= nextFlash && self.smoke && range > 18
+      if (!duel && role === 'artillery' && time >= nextFlash && self.smoke && range > 18
         && (infantry.reload || (!burst && range >= 34 && range < 62))) {
         input.smoke = true;
         nextFlash = time + 14;
@@ -323,7 +347,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
         return input;
       }
       if (infantry.reload || !(input.weapon === 'rifle' ? infantry.rifle : infantry.pistol)) return input;
-      if (!burst && range > 12 && range < 34 && self.flash && time >= nextFlash
+      if (!duel && !burst && range > 12 && range < 34 && self.flash && time >= nextFlash
         && (role === 'artillery' || (shots >= 2 && range < 32))) {
         input.flash = true;
         nextFlash = time + 18;
@@ -336,13 +360,14 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       }
       return input;
     }
-    const desired = bearing
-      + (visible ? Math.sin(time * 3 + seed) * (stats ? (0.015 + 0.056 * (1 - stats.accuracy)) * precision
-        : Math.min(0.032, 1.75 / distance(self, target))) : 0);
+    const spread = stats ? (0.015 + 0.056 * (1 - stats.accuracy)) * precision : 0.032;
+    const trackingError = duel && stats ? (1.3 + 1.8 * (1 - stats.accuracy)) * precision : 1.75;
+    const desired = bearing + (visible ? Math.sin(time * 3 + seed) * (state.squad ? spread
+      : Math.min(spread, trackingError / distance(self, target))) : 0);
     const error = turn(input, self.yaw, desired, traverse);
     if (visible && time >= nextAction && error < 0.045) {
       const range = distance(self, target);
-      if (range < 32 && self.flash > 0 && time >= nextFlash) {
+      if (!duel && range < 32 && self.flash > 0 && time >= nextFlash) {
         input.flash = true;
         nextFlash = time + 15;
       } else if (range < 210) {

@@ -52,6 +52,13 @@ export function SquadDebrief({ snapshot }: { snapshot: OnlineSnapshot }) {
   const power = snapshot.squadPower ?? 1;
   const next = nextSquadPower(power, snapshot.winner);
   const won = snapshot.winner === 'p1';
+  if (snapshot.duelRole) return <p className="squad-debrief">
+    Next rival: {snapshot.nextRival}. {won ? 'The specialists evolve for the next generation.'
+      : !snapshot.winner ? 'Replay this generation at the same difficulty.'
+      : next < power ? 'Retry this generation at reduced difficulty.'
+      : 'Retry this generation at minimum AI power.'}
+    <strong>AI power · {powerLabel(power)}{next !== power && ' → ' + powerLabel(next)}</strong>
+  </p>;
   return <p className="squad-debrief">
     {won ? 'The next squad inherits traits from the top three specialists and mutates.'
       : !snapshot.winner ? 'Draw. Replay this generation at the same difficulty.'

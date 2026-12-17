@@ -1,4 +1,5 @@
 import type { OnlinePlayer, PlayerId } from './protocol';
+import { createSeededRandom } from '../simulation/random';
 
 export const DELHI_SQUAD = [
   { id: 'p2', name: 'Sentinel', role: 'marksman', color: '#ff6559' },
@@ -13,6 +14,27 @@ const INFANTRY_HUNTERS = ['p3', 'p4'] as const;
 
 export function specialist(id: PlayerId) {
   return DELHI_SQUAD.find(member => member.id === id);
+}
+
+// A shuffled bag guarantees all five rivals before a repeat, including
+// across losses. Don't repeat the last opponent at the boundary either.
+export function duelRotation(seed: string) {
+  const rng = createSeededRandom(seed + ':duel');
+  const queue: number[] = [];
+  function draw(previous?: number) {
+    if (!queue.length) {
+      const bag = DELHI_SQUAD.map((_, i) => i);
+      while (bag.length) queue.push(bag.splice(rng.int(0, bag.length - 1), 1)[0]);
+      if (queue[0] === previous) [queue[0], queue[1]] = [queue[1], queue[0]];
+    }
+    return queue.shift()!;
+  }
+  let current = draw(), next = draw(current);
+  return {
+    get index() { return current; },
+    get nextName() { return DELHI_SQUAD[next].name; },
+    rotate() { current = next; next = draw(current); },
+  };
 }
 
 export function activeHunter(players: readonly Pick<OnlinePlayer, 'id' | 'lives'>[], infantry = false): PlayerId | undefined {

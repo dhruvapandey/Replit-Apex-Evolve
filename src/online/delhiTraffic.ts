@@ -74,12 +74,22 @@ const routes = [
   { path: loop(82.4, -105.2, 125.6, 105.2), speed: 7.5, count: 4 },
   { path: loop(-170.4, -110.6, 170.4, 110.6), speed: -10, count: 8 },
 ];
+// The infantry courts occupy the curb lanes on both sides of the market.
+// Run one lane there, move the local circuits one block out and give the
+// two shopfronts on the north and south crossings a wider berth.
+const infantryRoutes = [
+  { path: loop(-78.8, 2.8, 78.8, 107.8), speed: 8.5, count: 5 },
+  { path: loop(-78.8, -107.8, 78.8, -2.8), speed: 8, count: 5 },
+  { path: loop(-165.3, -105.2, -130, 105.2), speed: 7, count: 4 },
+  { path: loop(130, -105.2, 165.3, 105.2), speed: 7.5, count: 4 },
+  { path: loop(-170.4, -113.2, 170.4, 113.2), speed: -10, count: 8 },
+];
 const paints = [0xd8dcda, 0x9b3026, 0x48748c, 0xc3a67b, 0x576060, 0x999faa];
 const boundaries = [...delhiWalls([]), ...DELHI_WATER];
 const next = new THREE.Vector2();
 
-function fleet() {
-  return routes.flatMap(({path, count, speed}, lane) => Array.from({length: count}, (_, i) => ({
+function fleet(infantry: boolean) {
+  return (infantry ? infantryRoutes : routes).flatMap(({path, count, speed}, lane) => Array.from({length: count}, (_, i) => ({
     path, speed, start: (i + .32 + (lane % 4) * .12) / count, position: new THREE.Vector2(),
     yaw: 0, side: 0, distance: 0, wreckAge: 0,
   })));
@@ -125,10 +135,19 @@ function touches(car: Car, from: Point3, to: Point3) {
   return !!lengthSq && !!ray.intersectBox(bounds, hit) && hit.distanceToSquared(ray.origin) <= lengthSq;
 }
 
-export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEvent) => void) {
-  const cars = fleet();
+export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEvent) => void, infantry = false) {
+  const cars = fleet(infantry);
   const [body, trim] = hatchback();
   const paint = new THREE.MeshStandardMaterial({vertexColors:true, metalness:.13, roughness:.35});
+  // On foot the cars are scenery, not cover. Dither close surfaces away
+  // before they fill the camera, without giving away an enemy's position.
+  if (infantry) paint.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      float visibility = smoothstep(2.5, 6.5, length(vViewPosition));
+      if (visibility < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00583))))) discard;
+    `);
+  };
   const shadow = contactShadow();
   function batch(geometry: THREE.BufferGeometry, material: THREE.Material, solid: boolean) {
     const mesh = new THREE.InstancedMesh(geometry, material, cars.length);
@@ -163,23 +182,28 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
   }
 
   function update(snapshot: OnlineSnapshot, dt: number) {
+    const moving = snapshot.phase === 'playing' || (infantry && snapshot.phase === 'countdown');
     if (round !== snapshot.round) {
       round = snapshot.round;
       previous = undefined;
-      eventId = time = 0;
+      eventId = 0;
+      time = infantry ? snapshot.time : 0;
       cars.forEach((car,i) => {
         car.wreckAge = car.side = car.distance = 0;
         panels.setColorAt(i, color.setHex(paints[i%paints.length]));
         details.setColorAt(i, color.setHex(0xffffff));
       });
       panels.instanceColor!.needsUpdate = details.instanceColor!.needsUpdate = true;
-    } else if (dt <= 0 || snapshot.phase !== 'playing') return;
-    const elapsed = snapshot.phase === 'playing' ? dt : 0;
-    time += elapsed;
+    } else if (dt <= 0 || !moving) return;
+    const elapsed = moving ? dt : 0;
+    // Stay on the match clock on foot, coasting briefly between network
+    // packets without reversing when the next packet is slightly late.
+    if (infantry) time = THREE.MathUtils.clamp(time + elapsed, snapshot.time, snapshot.time + .08);
+    else time += elapsed;
     cars.forEach((car,i) => {
       if (!car.side) drive(car,time);
       const {x, y:z} = car.position;
-      if (!car.side && elapsed && previous !== snapshot) {
+      if (!infantry && !car.side && elapsed && previous !== snapshot) {
         for (const p of snapshot.players) {
           if (bumped(car,p)) {
             crash(car,i,p,false);
