@@ -127,6 +127,8 @@ const smoke = new THREE.Color(0xb7b5ae);
 const gold = new THREE.Color(0xffbe5e).multiplyScalar(2.8);
 const fire = new THREE.Color(0xff771e).multiplyScalar(2);
 const white = new THREE.Color(0xfff5cf).multiplyScalar(5);
+const crimson = new THREE.Color(0xb30810);
+const darkRed = new THREE.Color(0x73060b);
 
 export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
   const texture = vaporTexture();
@@ -135,7 +137,7 @@ export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
   const previous = new THREE.Vector3();
   const pool = Array.from({ length: CAPACITY }, () => ({
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0,
-    age: 0, life: 0, size: 0, alpha: 0, color: ash, glow: false, spark: false,
+    age: 0, life: 0, size: 0, alpha: 0, color: ash, glow: false, spark: false, drop: false,
   }));
   let next = 0, trail = 0, initialized = false;
   function emit(x: number, y: number, z: number, color: THREE.Color, size: number, alpha: number,
@@ -147,7 +149,18 @@ export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
     p.vy = (0.35 + Math.random()) * rise;
     p.spin = Math.random() * TAU;
     p.age = 0; p.life = life; p.size = size; p.color = color;
-    p.alpha = alpha; p.glow = glow; p.spark = spark;
+    p.alpha = alpha; p.glow = glow; p.spark = spark; p.drop = false;
+    return p;
+  }
+
+  // Keep this in the depth-tested world, not a marker visible through walls.
+  function dazzle(at: THREE.Vector3, remaining: number, crouch: boolean) {
+    const fade = THREE.MathUtils.smoothstep(remaining, 4.42, 5);
+    if (!fade) return;
+    const y = at.y + (crouch ? 1.14 : 1.64);
+    light.put(at.x, y, at.z, 0.72, white, 0.9 * fade, 0);
+    light.put(at.x, y, at.z, 0.12, white, fade, 0, 52, 0, 0);
+    light.put(at.x, y, at.z, 0.12, white, fade, 0, 0, 0, 52);
   }
   function event(e: OnlineEvent) {
     const { kind, x, z } = e;
@@ -162,19 +175,34 @@ export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
     }
     if (kind === 'flash') {
       emit(x, y, z, white, 6, 1, 0.27, 0, 0, true);
+      if (infantry) {
+        // A short radial burst and a wisp of residue, not a screen-wide flash for the thrower.
+        for (let i = 0; i < 13; i++) emit(x, y, z, white, 0.045, 1, 0.23, 11, 5, true, true);
+        emit(x, y, z, smoke, 1.55, 0.48, 0.83, 0.5, 1.3);
+      }
       return;
     }
-    if (kind === 'land') {
-      emit(x, y, z, dust, 0.42, 0.48, 0.35, 0.42, 0.5);
+    if (kind === 'smoke') {
+      // Jets from the canister as the larger, persistent cloud forms.
+      if (infantry) for (let i = 0; i < 7; i++) emit(x, y, z, smoke, 1.3, 0.86, 0.86, 3.8, 1.9);
       return;
     }
-    if (kind === 'smoke') return; // Authoritative smoke volumes are sampled in update.
     if (infantry && (kind === 'shot' || kind === 'impact' || kind === 'hurt')) {
       // Weapon models supply their own flash. Keep bullet impacts small and
       // brief, so bursts don't hide the target behind cannon-sized smoke.
       if (kind === 'impact') {
         emit(x, e.y, z, dust, 0.39, 0.58, 0.35, 0.42, 0.58);
         for (let i = 0; i < 4; i++) emit(x, e.y, z, gold, 0.016, 1, 0.18, 3, 2, true, true);
+      } else if (kind === 'hurt' && e.weapon === 'knife') {
+        // Only a confirmed contact emits blood. Use the non-additive batch so
+        // drops stay red against bright masonry, and fall away from the cut.
+        emit(x, e.y, z, crimson, 0.28, 0.95, 0.23, 0.1, 0.18);
+        for (let i = 0; i < 16; i++) {
+          const p = emit(x, e.y, z, i % 3 ? crimson : darkRed,
+            0.013 + Math.random() * 0.019, 1, 0.35 + Math.random() * 0.18, 1.6, 1.4);
+          p.drop = true;
+          p.vy -= 0.55;
+        }
       } else if (kind === 'hurt') emit(x, e.y, z, white, 0.18, 0.8, 0.08, 0, 0, true);
       return;
     }
@@ -220,7 +248,10 @@ export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
       if (p.age >= p.life) continue;
       const progress = p.age / p.life;
       const alpha = p.alpha * (1 - progress);
-      if (p.spark) {
+      if (p.drop) {
+        haze.put(p.x, p.y, p.z, p.size, p.color, alpha, 0, p.vx, p.vy, p.vz);
+        p.vy -= 9.8 * dt;
+      } else if (p.spark) {
         light.put(p.x, p.y, p.z, p.size, p.color, alpha, 0, p.vx, p.vy, p.vz);
         p.vy -= 17 * dt;
       } else {
@@ -244,5 +275,5 @@ export function createDelhiEffects(scene: THREE.Scene, infantry = false) {
     haze.flush();
     light.flush();
   }
-  return { event, update, dispose() { haze.dispose(); light.dispose(); texture.dispose(); } };
+  return { event, dazzle, update, dispose() { haze.dispose(); light.dispose(); texture.dispose(); } };
 }

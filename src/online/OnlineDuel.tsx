@@ -14,7 +14,7 @@ import {
 } from './client';
 import { normalizeRoomCode, type OnlineInput, type OnlineWeapon } from './protocol';
 import { InfantryLoadout, PlayerStatus } from './DuelHud';
-import { grenadeWarning } from './infantryGrenade';
+import { incomingFlashSeconds } from './infantryGrenade';
 import { SquadDebrief, SquadRoster, SquadStatus } from './SquadHud';
 import { startSolo } from './solo';
 import type { Preferences } from '../ui/preferences';
@@ -100,7 +100,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const resultTracked = useRef('');
   const playing = status === 'connected' && snapshot?.phase === 'playing';
   const incoming = playing && squad && infantry && !mapOpen && self
-    ? grenadeWarning(snapshot.projectiles, self) : undefined;
+    ? incomingFlashSeconds(snapshot.projectiles, self) : undefined;
   const busy = status === 'connecting' || status === 'reconnecting';
   const inRoom = snapshot !== null && playerId !== null;
 
@@ -288,9 +288,8 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           </div>
           {squad && !mapOpen && snapshot.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId)
             && <div className="mortar-alert" role="status">Incoming mortar · Move</div>}
-          {incoming && <div className={incoming.kind === 'frag' ? 'mortar-alert frag-alert' : 'mortar-alert'} role="alert">
-            {incoming.kind === 'frag' ? 'Grenade · Move' : 'Flash · Take cover'}{' '}
-            <span aria-hidden="true">{Math.max(0.1, incoming.seconds).toFixed(1)}s</span>
+          {incoming !== undefined && <div className="mortar-alert" role="alert">
+            Flash · Take cover <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span>
           </div>}
           {!touch && infantry && <InfantryLoadout player={self} camera={camera} />}
           {!touch && !infantry && <aside className="online-loadout">

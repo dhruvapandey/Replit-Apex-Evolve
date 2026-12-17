@@ -97,7 +97,7 @@ export function casualtyWatch(skill: number) {
       until = time + 8;
       ready = time + 0.58 - 0.28 * skill;
     }
-    if (!danger || !observedFrom || time >= until || (!self.frag && !self.flash)) return false;
+    if (!danger || !observedFrom || time >= until || !self.flash) return false;
     const recent = fix && time - fix.time <= DELHI_SWEEP_SECONDS + 0.001;
     if (!recent || distance(danger, fix) > 42) {
       if (visible) return false;
@@ -127,12 +127,11 @@ export function casualtyWatch(skill: number) {
     const angle = Math.atan2(Math.sin(yaw - self.yaw), Math.cos(yaw - self.yaw));
     input.yaw = self.yaw + Math.max(-4 * dt, Math.min(4 * dt, angle));
     if (time >= ready && Math.abs(angle) <= 4 * dt && !state.players[0].blind
-      && !state.projectiles.some(p => p.owner !== 'p1' && (p.kind === 'frag' || p.kind === 'flash'))) {
+      && !state.projectiles.some(p => p.owner !== 'p1' && p.kind === 'flash')) {
       input.aimDistance = distance(self, aim);
-      if (self.frag && (!visible || !self.flash)) input.frag = true;
-      else input.flash = true;
+      input.flash = true;
       danger = undefined;
-      hold = time + (input.frag ? 2.65 : 1.45);
+      hold = time + 1.45;
     }
     return true;
   };

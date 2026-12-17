@@ -71,13 +71,6 @@ export function createInfantryAudio() {
         layer(2550, 0.05, 0.34, 0, 0, 2.8);
         if (e.headshot) layer(4450, 0.09, 0.46, 0.028, 0, 3);
       } else layer(230, 0.21, 2 * level);
-    } else if (e.kind === 'shot' && e.weapon === 'frag') {
-      layer(3950, 0.14, 0.72 * level, 0, pan, 3.4);
-      layer(860, 0.32, 0.65 * level, 0.05, pan);
-    } else if (e.kind === 'land') {
-      layer(620, 0.16, 1.7 * level, 0, pan);
-      layer(3350, 0.21, 1.2 * level, 0, pan, 4.3);
-      layer(2900, 0.13, 0.93 * level, 0.116, pan, 3.8);
     } else if (e.kind === 'impact') {
       layer(2100, 0.093, 0.3 * level, 0, pan);
     } else if (e.kind === 'flash' || e.kind === 'blast' || e.kind === 'breach') {

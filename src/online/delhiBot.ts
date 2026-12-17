@@ -5,6 +5,7 @@ import { specialistProfile } from '../game/enemyAi';
 import { founderAmbush, type DelhiGenome } from './delhiSquad';
 import { delhiRoute, delhiVisible } from './delhiNavigation';
 import { eyeHeight, INFANTRY, usableWeapon } from './infantry';
+import { disorientedRun } from './infantryDisorientation';
 import { ambushPost, casualtyWatch } from './infantryTactics';
 import { activeHunter, specialist } from './squadRoles';
 import { patrolPost, steerSquad } from './squadTactics';
@@ -55,6 +56,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
   let seed = 0;
   let post: ReturnType<typeof ambushPost>;
   let watch: ReturnType<typeof casualtyWatch> | undefined;
+  let panic: ReturnType<typeof disorientedRun> | undefined;
 
   return (state: OnlineSnapshot): OnlineInput => {
     const input = emptyOnlineInput(++seq);
@@ -75,6 +77,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (round !== state.round || time < lastTime) {
       round = state.round;
       route = [];
+      panic = undefined;
       knifePost = undefined;
       lastSeen = undefined;
       lastCorner = undefined;
@@ -100,6 +103,15 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     const dt = Math.min(0.1, Math.max(1 / ONLINE_TICK_RATE, time - lastTime));
     lastTime = time;
     input.yaw = self.yaw;
+    if (infantry && (self.blind > 0 || self.smoked > 0)) {
+      // Stop even an active burst or an ambush throw. The next clear frame
+      // reacquires a target and replans from where the run actually ended.
+      burst = nextRoute = 0;
+      panic ??= disorientedRun(seed, time, self.yaw);
+      panic(self, state, input, dt);
+      return input;
+    }
+    panic = undefined;
     if (self.blind > 0) return input;
 
     const hideouts = hasHideouts(state);
@@ -119,7 +131,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (watch?.(self, state, input, contact, visible, dt)) {
       burst = 0;
       nextRoute = 0;
-      if (input.flash || input.frag) {
+      if (input.flash) {
         nextFlash = time + 18;
         nextAction = time + 1.45;
       }
@@ -302,7 +314,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       input.pitch = Math.atan2(chest - self.y - (input.crouch ? 1.1 : 1.65), range);
       if (time < nextAction || error > 0.07) return input;
       // On foot the gunner screens a long approach or reload, and opens a
-      // close engagement with a flash at the grenade's fixed throw distance.
+      // close engagement with a flash at its fixed throw distance.
       if (role === 'artillery' && time >= nextFlash && self.smoke && range > 18
         && (infantry.reload || (!burst && range >= 34 && range < 62))) {
         input.smoke = true;

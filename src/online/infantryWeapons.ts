@@ -7,6 +7,9 @@ import type { InfantryWeapon } from './protocol';
  * reload progresses 0 → 1 (0 idle), all other intensities are normalized. */
 export type InfantryPose = {
   weapon: InfantryWeapon;
+  /** Remaining seconds of impaired vision for the street model. */
+  blind?: number;
+  smoked?: number;
   slash?: number;
   ads: number;
   crouch: number;

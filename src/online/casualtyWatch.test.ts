@@ -25,19 +25,24 @@ function ambush() {
   return { game, player, scout, flanker, step, think };
 }
 
-it.each([true, false])('Flanker from spawn investigates the Scout; escaping through the side: %s', escape => {
+it.each([true, false])('Flanker flashes the ambush without dealing blast damage; round the side corner: %s', escape => {
   const { game, player, flanker, step } = ambush();
-  for (let i = 0; i < 35 * ONLINE_TICK_RATE && flanker.frag; i++) step();
-  expect(game.state.projectiles[0]?.kind).toBe('frag');
+  const initialFlashes = flanker.flash;
+  for (let i = 0; i < 35 * ONLINE_TICK_RATE && flanker.flash === initialFlashes; i++) step();
+  expect(game.state.projectiles[0]?.kind).toBe('flash');
   expect(player.lives).toBe(100);
-  for (let i = 0; i < 3 * ONLINE_TICK_RATE; i++) {
-    if (escape && i < 40) game.setInput('p1', {
-      ...emptyOnlineInput(i + 1), weapon: 'rifle', sprint: true, moveX: i < 5 ? 0 : 1, moveZ: i < 5 ? 1 : 0,
+  for (let i = 0; i < 2 * ONLINE_TICK_RATE && game.state.projectiles.length; i++) {
+    // Sprint out the side opening, then take cover behind the back wall.
+    if (escape) game.setInput('p1', {
+      ...emptyOnlineInput(i + 1), weapon: 'rifle', sprint: true,
+      moveX: i >= 5 && i < 25 ? 1 : 0, moveZ: i >= 5 && i < 25 ? 0 : 1,
     });
     step();
   }
-  expect(player.lives).toBe(escape ? 100 : 0);
-  expect(flanker.frag).toBe(0);
+  expect(game.state.events.some(e => e.kind === 'flash')).toBe(true);
+  expect(player.lives).toBe(100);
+  expect(player.blind > 0).toBe(!escape);
+  expect(flanker.flash).toBe(initialFlashes - 1);
 });
 
 it.each(['wall', 'smoke', 'blind', 'stale', 'no casualty', 'clear'])('requires a visible body and fresh contact: %s', scenario => {
@@ -54,7 +59,7 @@ it.each(['wall', 'smoke', 'blind', 'stale', 'no casualty', 'clear'])('requires a
   let throws = 0;
   for (let i = 0; i < 3 * ONLINE_TICK_RATE; i++) {
     const input = think(state);
-    if (input.flash || input.frag) {
+    if (input.flash) {
       expect(input.aimDistance).toBeCloseTo(16);
       throws++;
     }

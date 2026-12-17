@@ -19,7 +19,7 @@ import {
   advanceFirearm, eyeHeight, fireRay, INFANTRY, infantrySpeed, infantryStep, isFirearm, isInfantryWeapon,
   newInfantry, usableWeapon,
 } from './infantry';
-import { FRAG_FUSE, fragDamage, grenadeLaunch, PROJECTILE_GRAVITY as GRAVITY, validThrowDistance } from './infantryGrenade';
+import { grenadeLaunch, PROJECTILE_GRAVITY as GRAVITY, validThrowDistance } from './infantryGrenade';
 import {
   cleanPlayerName, DELHI_SWEEP_SECONDS, emptyOnlineInput, ONLINE_CANNON_INTERVAL, ONLINE_CANNON_SPEED,
   ONLINE_DEPLOYMENT_SECONDS, ONLINE_INPUT_TIMEOUT, ONLINE_LIVES, ONLINE_MORTAR_INTERVAL,
@@ -51,7 +51,6 @@ type ReceivedInput = {
   pendingFire?: OnlineInput;
   pendingSmoke?: OnlineInput;
   pendingFlash?: OnlineInput;
-  pendingFrag?: OnlineInput;
   pendingReload?: boolean;
   pendingJump?: boolean;
 };
@@ -72,7 +71,7 @@ export function normalizeOnlineInput(value: unknown): OnlineInput | null {
     || typeof raw.yaw !== 'number' || !Number.isFinite(raw.yaw) || Math.abs(raw.yaw) > 1e6
     || typeof raw.pitch !== 'number' || !Number.isFinite(raw.pitch) || Math.abs(raw.pitch) > Math.PI
     || typeof raw.fire !== 'boolean' || typeof raw.smoke !== 'boolean' || typeof raw.flash !== 'boolean'
-    || ['sprint', 'jump', 'crouch', 'ads', 'reload', 'frag'].some(k => raw[k] !== undefined && typeof raw[k] !== 'boolean')
+    || ['sprint', 'jump', 'crouch', 'ads', 'reload'].some(k => raw[k] !== undefined && typeof raw[k] !== 'boolean')
     || (raw.weapon !== 'cannon' && raw.weapon !== 'mortar' && !isInfantryWeapon(raw.weapon))
     || (raw.aimDistance !== undefined && (
       typeof raw.aimDistance !== 'number' || !Number.isFinite(raw.aimDistance)
@@ -89,7 +88,6 @@ export function normalizeOnlineInput(value: unknown): OnlineInput | null {
     ...(raw.crouch === true ? { crouch: true } : {}),
     ...(raw.jump === true ? { jump: true } : {}),
     ...(raw.reload === true ? { reload: true } : {}),
-    ...(raw.frag === true ? { frag: true } : {}),
     ...(raw.aimDistance !== undefined ? { aimDistance: raw.aimDistance as number } : {}),
   };
 }
@@ -293,7 +291,6 @@ export class OnlineSimulation {
       id, name: cleanPlayerName(name), x, y: 0, z, yaw, pitch: 0, bodyYaw: yaw,
       lives: this.state.squad && id !== 'p1' ? (infantry ? 55 : 1) : (infantry ? 100 : ONLINE_LIVES),
       connected: true, ready: false, smoke: 2, flash: 2,
-      ...(hasHideouts(this.state) && id !== 'p1' ? { frag: 1 } : {}),
       blind: 0, smoked: 0, weapon: infantry ? 'rifle' : 'cannon', mortarAmmo: infantry ? 0 : 3, mortarReload: 0,
       ...(infantry ? { infantry: newInfantry(!!this.state.squad && id !== 'p1') } : {}),
       cannonCooldown: 0, mortarCooldown: 0, invulnerable: 0, ack: -1,
@@ -393,7 +390,6 @@ export class OnlineSimulation {
     const input = normalizeOnlineInput(value);
     if (!player?.connected || !input || input.seq <= player.ack || this.state.phase === 'finished') return false;
     if (!!this.state.infantry !== isInfantryWeapon(input.weapon)) return false;
-    if (input.frag && (player.frag === undefined || !validThrowDistance(input.aimDistance))) return false;
     const previous = this.inputs.get(id);
     player.ack = input.seq;
     this.inputs.set(id, {
@@ -404,7 +400,6 @@ export class OnlineSimulation {
       pendingFire: previous?.pendingFire ?? (input.fire && !previous?.value.fire ? input : undefined),
       pendingSmoke: previous?.pendingSmoke ?? (input.smoke && !previous?.value.smoke ? input : undefined),
       pendingFlash: previous?.pendingFlash ?? (input.flash && !previous?.value.flash ? input : undefined),
-      pendingFrag: previous?.pendingFrag ?? (input.frag && !previous?.value.frag ? input : undefined),
       pendingJump: previous?.pendingJump || (!!input.jump && !previous?.value.jump),
       pendingReload: previous?.pendingReload || (!!input.reload && !previous?.value.reload),
     });
@@ -465,16 +460,15 @@ export class OnlineSimulation {
       const fireInput = fresh ? received.pendingFire ?? (input.fire ? input : undefined) : undefined;
       const smokeInput = fresh ? received.pendingSmoke ?? (input.smoke && !received.smokeHeld ? input : undefined) : undefined;
       const flashInput = fresh ? received.pendingFlash ?? (input.flash && !received.flashHeld ? input : undefined) : undefined;
-      const fragInput = fresh ? received.pendingFrag : undefined;
       if (received) {
         // Consume even when blind, out of ammo or on cooldown: this is a single
         // tick latch, never a deferred attack queue that fires after release.
-        received.pendingFire = received.pendingSmoke = received.pendingFlash = received.pendingFrag = undefined;
+        received.pendingFire = received.pendingSmoke = received.pendingFlash = undefined;
         received.pendingJump = received.pendingReload = false;
         received.smokeHeld = input.smoke;
         received.flashHeld = input.flash;
       }
-      return { player, input, fireInput, smokeInput, flashInput, fragInput,
+      return { player, input, fireInput, smokeInput, flashInput,
         next: predictOnlineMovement(player, input, this.state.buildings, this.state.arenaId, FIXED_STEP, hasHideouts(this.state)) };
     });
     for (let i = 0; i < movement.length; i++) for (let j = i + 1; j < movement.length; j++) {
@@ -507,13 +501,8 @@ export class OnlineSimulation {
         }
       }
     }
-    for (const { player, fireInput, smokeInput, flashInput, fragInput } of movement) {
+    for (const { player, fireInput, smokeInput, flashInput } of movement) {
       if (player.lives <= 0 || player.blind > 0) continue;
-      if (fragInput && player.frag) {
-        player.frag--;
-        this.launch(player, 'frag', fragInput);
-        continue;
-      }
       if (fireInput) {
         if (player.infantry && isInfantryWeapon(fireInput.weapon) && player.cannonCooldown <= EPSILON) {
           const weapon = usableWeapon(player.infantry, fireInput.weapon);
@@ -553,10 +542,7 @@ export class OnlineSimulation {
     });
     const { obstacles } = liveGeometry(this.state.arenaId, this.state.buildings, hasHideouts(this.state));
     for (const player of this.state.players) {
-      if (this.state.smokes.some((smoke) => (
-        Math.hypot(player.x - smoke.x, player.z - smoke.z) <= smoke.radius
-        && !this.blocked(smoke, player, obstacles)
-      ))) player.smoked = 0.2;
+      if (this.state.smokes.some(smoke => this.inSmoke(smoke, player, obstacles))) player.smoked = 0.2;
     }
     this.checkWinner();
   }
@@ -613,10 +599,10 @@ export class OnlineSimulation {
   }
 
   private launch(player: OnlinePlayer, kind: OnlineProjectile['kind'], input: OnlineInput) {
-    if ((kind === 'frag' || kind === 'flash') && player.frag !== undefined && validThrowDistance(input.aimDistance)) {
+    if (kind === 'flash' && hasHideouts(this.state) && player.id !== 'p1' && validThrowDistance(input.aimDistance)) {
       const arc = grenadeLaunch(player, input.yaw, input.aimDistance);
       this.state.projectiles.push({ id: this.nextId++, owner: player.id, kind, ...arc,
-        life: arc.life + (kind === 'frag' ? FRAG_FUSE : FIXED_STEP) });
+        life: arc.life + FIXED_STEP });
       this.event('shot', arc, { owner: player.id, weapon: kind });
       return;
     }
@@ -681,11 +667,6 @@ export class OnlineSimulation {
     const survivors: OnlineProjectile[] = [];
     for (const projectile of this.state.projectiles) {
       projectile.life -= FIXED_STEP;
-      if (projectile.kind === 'frag' && projectile.landed) {
-        if (projectile.life > EPSILON) survivors.push(projectile);
-        else this.detonateFrag(projectile);
-        continue;
-      }
       const from = { x: projectile.x, y: projectile.y, z: projectile.z };
       const gravity = projectile.kind === 'cannon' ? 0 : GRAVITY;
       const to = {
@@ -694,25 +675,15 @@ export class OnlineSimulation {
         z: from.z + projectile.vz * FIXED_STEP,
       };
       projectile.vy -= gravity * FIXED_STEP;
-      const collision = this.firstCollision(from, to, projectile.owner, projectile.kind !== 'frag');
+      const collision = this.firstCollision(from, to, projectile.owner);
       if (collision) {
         this.resolveProjectile(projectile, collision, from, to);
-        if (projectile.kind === 'frag') survivors.push(projectile);
       } else if (projectile.life > 0 && Math.abs(to.x) < 220 && Math.abs(to.z) < 220) {
         Object.assign(projectile, to);
         survivors.push(projectile);
       }
     }
     this.state.projectiles = survivors;
-  }
-
-  private detonateFrag(grenade: OnlineProjectile) {
-    this.event('blast', grenade, { owner: grenade.owner, weapon: 'frag' });
-    const player = this.state.players[0];
-    const damage = fragDamage(Math.hypot(player.x - grenade.x, player.y - grenade.y, player.z - grenade.z));
-    if (damage && !this.blocked(grenade, player, delhiWalls(this.state.buildings, true))) {
-      this.hurt(player.id, damage, grenade.owner, grenade);
-    }
   }
 
   private resolveProjectile(projectile: OnlineProjectile, collision: Collision, from: Point3, to: Point3) {
@@ -728,18 +699,7 @@ export class OnlineSimulation {
       return;
     }
     const { obstacles } = liveGeometry(this.state.arenaId, this.state.buildings, hasHideouts(this.state));
-    if (projectile.kind === 'frag') {
-      Object.assign(projectile, blast, { vx: 0, vy: 0, vz: 0 });
-      const wall = collision.building === undefined ? undefined : obstacles.find(w => w.id === collision.building);
-      if (wall && point.y < wall.height - EPSILON) {
-        // Clipped a vertical face: drop on the near side, not through it.
-        projectile.life = Math.sqrt(2 * blast.y / GRAVITY) + FRAG_FUSE;
-      } else {
-        projectile.landed = true;
-        projectile.life = FRAG_FUSE;
-        this.event('land', blast, { owner: projectile.owner, weapon: 'frag' });
-      }
-    } else if (projectile.kind === 'mortar') {
+    if (projectile.kind === 'mortar') {
       this.event('blast', point, { owner: projectile.owner, weapon: 'mortar' });
       for (const player of this.state.players) {
         if (player.id === projectile.owner || (this.state.squad && player.id !== 'p1' && projectile.owner !== 'p1')) continue;
@@ -758,16 +718,28 @@ export class OnlineSimulation {
         }
       }
     } else if (projectile.kind === 'smoke') {
-      this.state.smokes.push({ ...blast, id: this.nextId++, life: 12, radius: 8 });
-      this.event('smoke', blast, { owner: projectile.owner, weapon: 'smoke' });
+      const cloud = { ...blast, id: this.nextId++, life: 12, radius: 8 };
+      this.state.smokes.push(cloud);
+      const affected = this.state.infantry ? this.state.players.filter(p =>
+        p.lives && p.id !== projectile.owner && (!this.state.squad || p.id === 'p1' || projectile.owner === 'p1')
+        && this.inSmoke(cloud, p, obstacles)).length : 0;
+      this.event('smoke', blast, { owner: projectile.owner, weapon: 'smoke', ...(affected ? { affected } : {}) });
     } else {
-      this.event('flash', blast, { owner: projectile.owner, weapon: 'flash' });
+      let affected = 0;
       for (const player of this.state.players) {
-        if (player.id !== projectile.owner && (!this.state.squad || player.id === 'p1' || projectile.owner === 'p1')
+        if (player.lives && player.id !== projectile.owner && (!this.state.squad || player.id === 'p1' || projectile.owner === 'p1')
           && Math.hypot(player.x - blast.x, player.y - blast.y, player.z - blast.z) <= 18
-          && !this.blocked(blast, player, obstacles)) player.blind = 5;
+          && !this.blocked(blast, player, obstacles)) {
+          player.blind = 5;
+          if (player.infantry) affected++;
+        }
       }
+      this.event('flash', blast, { owner: projectile.owner, weapon: 'flash', ...(affected ? { affected } : {}) });
     }
+  }
+
+  private inSmoke(cloud: Point3 & { radius: number }, player: OnlinePlayer, obstacles: Obstacle[]) {
+    return Math.hypot(player.x - cloud.x, player.z - cloud.z) <= cloud.radius && !this.blocked(cloud, player, obstacles);
   }
 
   private blocked(from: Point3, target: Point3, obstacles: Obstacle[]) {

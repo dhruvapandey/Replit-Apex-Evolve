@@ -44,8 +44,10 @@ cover and peeks when a contact enters its firing lane. After a win, other specia
 can inherit ambush skills. A loss makes the same generation easier to retry.
 
 Fallen opponents stay until the next round. A bot that sees one can use a fresh
-radar fix or sighting to aim a flash or frag. Watch the warning timer and sprint
-out of the blast area. Gullies have a side exit; alcoves have just one way out.
+radar fix or sighting to aim a flash. Infantry can throw only flash and smoke;
+neither does damage. Flashed bots shield their eyes and stagger, while bots in
+smoke cover their faces and scramble for clear air. A confirmed knife strike
+shows a red hit marker and a brief blood effect.
 
 For Online 1 × 1, run the room server in a second terminal:
 

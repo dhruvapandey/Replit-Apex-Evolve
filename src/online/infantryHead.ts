@@ -1,6 +1,19 @@
 import { Euler } from 'three';
 import { Uniform } from './infantryCloth';
 
+/** Cover the whites with a narrow lid and a curved crease when flinching. */
+export function closedEyes() {
+  const b = new Uniform();
+  for (const side of [-1, 1]) {
+    b.sew(0x774f38, [side * 32, 4, -112], [
+      [-8, 16, 6], [-2, 36, 13], [5, 35, 13], [9, 18, 6],
+    ], new Euler(0, -side * 0.34, side * 0.06), 8);
+    b.rail(0x30221a, [side * 16, 4, -122], [side * 32, 2, -119], 1.8);
+    b.rail(0x30221a, [side * 32, 2, -119], [side * 48, 6, -113], 1.8);
+  }
+  return b;
+}
+
 /** All layers share the character's cloth atlas and one animated head mesh. */
 export function wrappedHead() {
   const b = new Uniform();

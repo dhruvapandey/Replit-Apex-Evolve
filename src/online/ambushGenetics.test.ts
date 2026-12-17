@@ -60,10 +60,10 @@ it('keeps ambush mutation bounded and reproducible even when a generation takes 
   expect(mutated).toBe(true);
 });
 
-it('credits a frag throw as combat engagement and counts damage only once', () => {
-  const squad = createDelhiSquad('grenadier', true);
-  const sim = new OnlineSimulation('FRAG01', 'delhi', true, true);
-  sim.state.events.push({ id: 1, kind: 'shot', owner: 'p4', weapon: 'frag', x: 0, y: 1, z: 0 });
+it('credits a rifle shot as combat engagement and counts damage only once', () => {
+  const squad = createDelhiSquad('rifle', true);
+  const sim = new OnlineSimulation('RIFLE1', 'delhi', true, true);
+  sim.state.events.push({ id: 1, kind: 'shot', owner: 'p4', weapon: 'rifle', x: 0, y: 1, z: 0 });
   squad.observe(sim.state, 1);
   expect(squad.leader().name).toBe('Flanker');
   sim.state.events.push({ id: 2, kind: 'hurt', owner: 'p4', player: 'p1', x: 0, y: 1, z: 0 });

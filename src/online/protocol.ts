@@ -54,9 +54,7 @@ export type OnlineInput = {
   weapon: OnlineWeapon;
   smoke: boolean;
   flash: boolean;
-  /** Reserved for local Evolve squad members. */
-  frag?: boolean;
-  /** Tactical mortar target distance or a local bot's aimed grenade throw. */
+  /** Tactical mortar target distance or a local bot's aimed flash throw. */
   aimDistance?: number;
 };
 
@@ -72,7 +70,6 @@ export type OnlinePlayer = Point3 & {
   infantry?: InfantryState;
   smoke: number;
   flash: number;
-  frag?: number;
   blind: number;
   smoked: number;
   weapon: OnlineWeapon;
@@ -88,8 +85,7 @@ export type OnlinePlayer = Point3 & {
 export type OnlineProjectile = Point3 & {
   id: number;
   owner: PlayerId;
-  kind: 'cannon' | 'mortar' | 'smoke' | 'flash' | 'frag';
-  landed?: boolean;
+  kind: 'cannon' | 'mortar' | 'smoke' | 'flash';
   vx: number;
   vy: number;
   vz: number;
@@ -107,12 +103,14 @@ export type OnlineBuilding = {
 
 export type OnlineEvent = Point3 & {
   id: number;
-  kind: 'shot' | 'blast' | 'impact' | 'hurt' | 'smoke' | 'flash' | 'breach' | 'round' | 'land';
+  kind: 'shot' | 'blast' | 'impact' | 'hurt' | 'smoke' | 'flash' | 'breach' | 'round';
   owner?: PlayerId;
   player?: PlayerId;
   weapon?: OnlineProjectile['kind'] | InfantryWeapon;
   end?: Point3;
   headshot?: boolean;
+  /** Living rivals caught at detonation. Never send their positions as hit feedback. */
+  affected?: number;
 };
 
 export type OnlineSnapshot = {

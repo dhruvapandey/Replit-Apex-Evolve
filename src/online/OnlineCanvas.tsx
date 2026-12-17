@@ -142,7 +142,7 @@ export function OnlineCanvas(props: Props) {
     resize();
 
     const ids = callbacks.current.snapshot.squad ? SQUAD_IDS : SQUAD_IDS.slice(0, 2);
-    const foot = infantry ? createInfantryView(scene, host, playerId, ids) : null;
+    const foot = infantry ? createInfantryView(scene, host, playerId, ids, callbacks.current.solo) : null;
     const models = new Map(ids.map(id => {
       const tank = foot ? null : createArmor(id === playerId, callbacks.current.snapshot.squad ? id : undefined);
       const group = tank?.group ?? foot!.group(id);
@@ -173,7 +173,6 @@ export function OnlineCanvas(props: Props) {
       mortar: new THREE.MeshBasicMaterial({ color: 0xffcb69 }),
       smoke: new THREE.MeshBasicMaterial({ color: 0xb9c9c6 }),
       flash: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      frag: new THREE.MeshBasicMaterial({ color: 0xff3b19, toneMapped: false }),
     };
     const shellPool: THREE.Mesh[] = [];
     const shells = new Map<number, THREE.Mesh>();
@@ -796,6 +795,9 @@ export function OnlineCanvas(props: Props) {
         group.rotation.y += angleDelta(group.rotation.y, bodyYaw) * (local ? 1 : smoothing);
         group.visible = player.lives > 0 && (!local || mode !== 'COCKPIT');
         if (!tank) {
+          if (!local && group.visible && player.blind > 0) {
+            effects3D?.dazzle(group.position, player.blind, !!player.infantry?.crouch);
+          }
           foot?.pose(model, dt, local ? weapon : model.weapon, local ? pitch : model.pitch,
             local ? ads : !!model.infantry?.ads);
           return;
@@ -893,11 +895,9 @@ export function OnlineCanvas(props: Props) {
         mesh.material = projectile.kind === 'cannon'
           ? projectileMaterials[projectile.owner === playerId ? 'local' : 'opponent']
           : projectileMaterials[projectile.kind];
-        mesh.scale.setScalar(projectile.kind === 'frag' ? 0.14 + 0.025 * Math.sin(19 * projectile.life)
-          : projectile.kind === 'cannon' ? 0.16 : 0.25);
+        mesh.scale.setScalar(projectile.kind === 'cannon' ? 0.16 : 0.25);
         mesh.position.set(projectile.x + projectile.vx * extrapolate,
           projectile.y + projectile.vy * extrapolate, projectile.z + projectile.vz * extrapolate);
-        if (projectile.landed) mesh.position.y += 0.18;
       });
       effects3D?.update(dt, selfTank.position, snapshot.smokes);
       const smokeIds = new Set(snapshot.smokes.map((cloud) => cloud.id));
@@ -1003,6 +1003,7 @@ export function OnlineCanvas(props: Props) {
         hidden={!playing || !captured}>
         <span className="infantry-brackets" /><b /><span className="infantry-hit" /><span className="infantry-bearing" />
       </div>}
+      {infantry && <div className="infantry-confirm" hidden={!playing || !captured} />}
       {!infantry && playing && captured && !fallback && cameraMode !== 'TACTICAL' && (
         <div aria-hidden="true" data-online-aim-weapon={aimWeapon}
           className={`online-reticle${aimWeapon === 'mortar' ? ' online-mortar-reticle' : ''}`}>

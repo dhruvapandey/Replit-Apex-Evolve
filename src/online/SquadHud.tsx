@@ -27,7 +27,7 @@ export function SquadRoster({ snapshot }: { snapshot: OnlineSnapshot }) {
     sprinter: 'Speed',
     navigator: 'Flanking',
     dodger: 'Evasion',
-    artillery: snapshot.infantry ? 'Grenades' : 'Mortar',
+    artillery: snapshot.infantry ? 'Flash & smoke' : 'Mortar',
   };
   return <aside className="squad-roster" aria-label="Enemy specialists">
     <div className="squad-intel">

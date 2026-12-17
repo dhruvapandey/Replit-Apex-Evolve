@@ -9,7 +9,7 @@ import { disposeOnlineScene } from './renderWorld';
 
 // The view weapon gets its own depth buffer and lens. Optical zoom magnifies
 // the street, not the hands, and the barrel cannot clip through a nearby wall.
-export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local: PlayerId, ids: readonly PlayerId[]) {
+export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local: PlayerId, ids: readonly PlayerId[], solo: boolean) {
   const audio = createInfantryAudio();
   const arms = createViewWeapon();
   const view = new THREE.Scene();
@@ -41,14 +41,24 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
   const marker = host.querySelector<HTMLElement>('.infantry-hit')!;
   const incoming = host.querySelector<HTMLElement>('.infantry-bearing')!;
   const reticle = host.querySelector<HTMLElement>('.infantry-aim')!;
+  const confirmation = host.querySelector<HTMLElement>('.infantry-confirm')!;
+  let confirmTime = 0;
   function event(e: OnlineEvent, listener: OnlinePlayer, yaw: number, volume: number) {
     const own = e.owner === local;
+    if (e.kind === 'round') confirmTime = 0;
+    if (own && e.affected && (e.kind === 'flash' || e.kind === 'smoke')) {
+      confirmation.dataset.effect = e.kind;
+      const label = e.kind === 'flash' ? 'ENEMY FLASHED' : 'ENEMY IN SMOKE';
+      confirmation.textContent = e.affected === 1 ? label : label + ' ×' + e.affected;
+      confirmTime = 1.45;
+    }
     const dx = e.x - listener.x, dz = e.z - listener.z;
     const pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, Math.hypot(dx, dz));
     audio.event(e, volume, own && e.kind === 'shot' ? 0 : pan, own);
     if (e.kind === 'hurt' && own && e.player !== local) {
-      hit = e.headshot ? 0.34 : 0.19;
-      marker.classList.toggle('critical', !!e.headshot);
+      const strong = e.headshot || e.weapon === 'knife';
+      hit = strong ? 0.34 : 0.19;
+      marker.classList.toggle('critical', strong);
     }
     if (e.kind === 'hurt' && e.player === local && e.owner) {
       const attacker = units.get(e.owner)?.model.group.position;
@@ -107,6 +117,8 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     const state: InfantryPose = {
       weapon: current, ads: unit.aim, crouch: +kit.crouch, recoil: unit.recoil, slash: unit.slash,
       movement: unit.movement, sprint: unit.sprint, time: unit.stride, pitch,
+      // Only bots stop firing in smoke. Keep a human's weapon visible.
+      blind: player.blind, smoked: solo && !self ? player.smoked : 0,
       reload: kit.reload && player.weapon === current && isFirearm(current) ? 1 - kit.reload / INFANTRY[current].reload : 0,
     };
     if (unit.model.group.visible) unit.model.update(state);
@@ -125,6 +137,8 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
       reticle.classList.toggle('scoped', unit.aim > 0.6);
       reticle.style.setProperty('--gap', Math.round(5 + kit.bloom * 9 + unit.recoil * 3 + unit.sprint * 4) + 'px');
       marker.style.opacity = String(Math.min(1, hit * 11));
+      confirmation.style.opacity = String(Math.min(1, confirmTime * 3));
+      confirmTime = Math.max(0, confirmTime - dt);
       hit = Math.max(0, hit - dt);
       if (danger > 0) {
         danger = Math.max(0, danger - dt);

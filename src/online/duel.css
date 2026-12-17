@@ -98,7 +98,6 @@
 .duel-shell .squad-status small{letter-spacing:.035em}
 .squad-status i.hunting{outline:1px solid #fff;outline-offset:1px}
 .mortar-alert{position:absolute;top:19%;left:50%;transform:translateX(-50%);pointer-events:none;background:#231710ec;border-left:3px solid var(--gold);padding:7px 14px;color:#ffdf9e;font:700 16px var(--label);letter-spacing:.09em;white-space:nowrap;text-transform:uppercase;z-index:5}
-.frag-alert{background:#590e09ed;border-color:#ff5d47;color:#fff3da}
 .mortar-alert span{display:inline-block;min-width:3em;margin-left:.35em;text-align:right;font-variant-numeric:tabular-nums}
 .squad-roster{font:600 17px/1.3 var(--label);margin-top:12px}
 .squad-intel,.squad-member{display:flex;align-items:center;justify-content:space-between;gap:8px}

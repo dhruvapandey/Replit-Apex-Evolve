@@ -4,7 +4,6 @@ import { eyeHeight } from './infantry';
 import type { OnlineBuilding, OnlinePlayer, OnlineProjectile } from './protocol';
 
 export const PROJECTILE_GRAVITY = 22;
-export const FRAG_FUSE = 0.8;
 const minRange = 5, maxRange = 29;
 
 export function validThrowDistance(range?: number): range is number {
@@ -44,23 +43,14 @@ export function grenadeCanReach(from: OnlinePlayer, to: XzPoint, buildings: read
   return true;
 }
 
-export function fragDamage(distance: number) {
-  return Math.max(0, Math.min(100, Math.round((7.5 - distance) * 20)));
-}
-
-// Warn on approach too, before a throw clears the wall. Don't show alerts
-// about distant or friendly throws. The most urgent frag takes priority.
-export function grenadeWarning(projectiles: readonly OnlineProjectile[], self: OnlinePlayer) {
-  let alert: { kind: 'flash' | 'frag'; seconds: number } | undefined;
+// Warn before the closest incoming flash clears the wall.
+export function incomingFlashSeconds(projectiles: readonly OnlineProjectile[], self: OnlinePlayer) {
+  let seconds: number | undefined;
   for (const p of projectiles) {
-    if (p.owner === self.id || (p.kind !== 'frag' && p.kind !== 'flash')) continue;
-    const flight = p.landed ? 0 : (p.vy + Math.sqrt(p.vy ** 2 + 2 * PROJECTILE_GRAVITY * p.y)) / PROJECTILE_GRAVITY;
+    if (p.owner === self.id || p.kind !== 'flash') continue;
+    const flight = (p.vy + Math.sqrt(p.vy ** 2 + 2 * PROJECTILE_GRAVITY * p.y)) / PROJECTILE_GRAVITY;
     const distance = Math.hypot(p.x + p.vx * flight - self.x, p.z + p.vz * flight - self.z);
-    if (distance > (p.kind === 'frag' ? 10 : 18)) continue;
-    const seconds = p.kind === 'frag' ? p.life : flight;
-    if (!alert || (p.kind === 'frag' && alert.kind !== 'frag') || (p.kind === alert.kind && seconds < alert.seconds)) {
-      alert = { kind: p.kind, seconds };
-    }
+    if (distance <= 18 && (seconds === undefined || flight < seconds)) seconds = flight;
   }
-  return alert;
+  return seconds;
 }
