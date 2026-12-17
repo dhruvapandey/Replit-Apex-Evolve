@@ -40,7 +40,7 @@ import {
 import { Command } from './ui/Command';
 import { readSettings, type Preferences } from './ui/preferences';
 import { setPlatformMuteReason } from './platformAudio';
-import { roomCodeFromUrl } from './online/client';
+import { initialInfantry, roomCodeFromUrl } from './online/client';
 
 const OnlineDuel = lazy(() => import('./online/OnlineDuel').then(module => ({ default: module.OnlineDuel })));
 
@@ -71,7 +71,7 @@ export default function App() {
   const [touch] = useState(() => window.matchMedia('(pointer: coarse)').matches
     || (navigator.maxTouchPoints > 0 && !window.matchMedia('(hover: hover)').matches));
   const [screen, setScreen] = useState<'home' | 'solo' | 'squad' | 'online' | 'classic' | 'legacy-online'>(() => roomCodeFromUrl().length === 6 ? 'online' : 'home');
-  const [infantry, setInfantry] = useState(() => new URLSearchParams(window.location.search).get('infantry') === '1');
+  const [infantry, setInfantry] = useState(initialInfantry);
   const [prefs, setPrefs] = useState<Preferences>(readSettings);
   useEffect(() => {
     setPlatformMuteReason('player', prefs.muted);

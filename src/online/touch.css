@@ -86,6 +86,11 @@
 .touch-kit button { width: 58px; height: 49px }
 .touch-deck .touch-weapon { width: 102px; display: flex; justify-content: center; gap: 5px; color: var(--gold); font-size: 14px; letter-spacing: .025em }
 .touch-deck .touch-weapon svg { width: 17px }
+.touch-foot .touch-weapon .touch-loadout { display: grid; margin: 0; gap: 2px; font-variant-numeric: tabular-nums }
+.touch-loadout b { color: white; font-size: 14px; letter-spacing: .02em; white-space: nowrap }
+.touch-loadout em { color: #d9dbda; font-size: 13px; font-style: normal }
+.touch-foot .touch-weapon:disabled { opacity: 1 }
+.touch-foot .touch-weapon:disabled b { font-size: 11px; color: #ffb19a }
 .touch-deck .touch-fire {
   width: var(--shot-size); height: var(--shot-size);
   background: #302313b8;

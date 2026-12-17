@@ -15,13 +15,16 @@ import {
   createRampOverpass, rampClearsBuilding, rampMovementDecision, type RampOverpass,
 } from '../game/ramps';
 import { positionOnPlayableSurface } from '../game/worldTopology';
-import { advanceFirearm, eyeHeight, fireRay, INFANTRY, infantrySpeed, infantryStep, isFirearm, newInfantry } from './infantry';
+import {
+  advanceFirearm, eyeHeight, fireRay, INFANTRY, infantrySpeed, infantryStep, isFirearm, isInfantryWeapon,
+  newInfantry, usableWeapon,
+} from './infantry';
 import { FRAG_FUSE, fragDamage, grenadeLaunch, PROJECTILE_GRAVITY as GRAVITY, validThrowDistance } from './infantryGrenade';
 import {
   cleanPlayerName, DELHI_SWEEP_SECONDS, emptyOnlineInput, ONLINE_CANNON_INTERVAL, ONLINE_CANNON_SPEED,
   ONLINE_DEPLOYMENT_SECONDS, ONLINE_INPUT_TIMEOUT, ONLINE_LIVES, ONLINE_MORTAR_INTERVAL,
   ONLINE_MORTAR_RANGE, ONLINE_MORTAR_RELOAD, ONLINE_MOVE_SPEED, ONLINE_TICK_RATE, DELHI_SPRINT_SPEED, SQUAD_IDS,
-  type InfantryWeapon, type OnlineBuilding, type OnlineEvent, type OnlineInput, type OnlinePlayer,
+  type Firearm, type InfantryWeapon, type OnlineBuilding, type OnlineEvent, type OnlineInput, type OnlinePlayer,
   type OnlineProjectile, type OnlineSnapshot, type PlayerId, type Point3,
 } from './protocol';
 
@@ -70,7 +73,7 @@ export function normalizeOnlineInput(value: unknown): OnlineInput | null {
     || typeof raw.pitch !== 'number' || !Number.isFinite(raw.pitch) || Math.abs(raw.pitch) > Math.PI
     || typeof raw.fire !== 'boolean' || typeof raw.smoke !== 'boolean' || typeof raw.flash !== 'boolean'
     || ['sprint', 'jump', 'crouch', 'ads', 'reload', 'frag'].some(k => raw[k] !== undefined && typeof raw[k] !== 'boolean')
-    || (raw.weapon !== 'cannon' && raw.weapon !== 'mortar' && !isFirearm(raw.weapon))
+    || (raw.weapon !== 'cannon' && raw.weapon !== 'mortar' && !isInfantryWeapon(raw.weapon))
     || (raw.aimDistance !== undefined && (
       typeof raw.aimDistance !== 'number' || !Number.isFinite(raw.aimDistance)
       || raw.aimDistance < 0 || raw.aimDistance > ONLINE_MORTAR_RANGE
@@ -124,7 +127,7 @@ export function predictOnlineMovement(
   if (vx || vz) next.bodyYaw = Math.atan2(-vx, -vz);
   if (player.infantry) {
     next.bodyYaw = input.yaw;
-    next.infantry = { ...player.infantry, crouch: !!input.crouch, ads: !!input.ads };
+    next.infantry = { ...player.infantry, crouch: !!input.crouch, ads: !!input.ads && input.weapon !== 'knife' };
     if (player.weapon !== input.weapon) next.infantry.reload = 0;
   }
   // Subdivision prevents clients with a longer reconciliation interval tunnelling.
@@ -292,7 +295,7 @@ export class OnlineSimulation {
       connected: true, ready: false, smoke: 2, flash: 2,
       ...(hasHideouts(this.state) && id !== 'p1' ? { frag: 1 } : {}),
       blind: 0, smoked: 0, weapon: infantry ? 'rifle' : 'cannon', mortarAmmo: infantry ? 0 : 3, mortarReload: 0,
-      ...(infantry ? { infantry: newInfantry() } : {}),
+      ...(infantry ? { infantry: newInfantry(!!this.state.squad && id !== 'p1') } : {}),
       cannonCooldown: 0, mortarCooldown: 0, invulnerable: 0, ack: -1,
     };
   }
@@ -389,7 +392,7 @@ export class OnlineSimulation {
     const player = this.state.players.find((p) => p.id === id);
     const input = normalizeOnlineInput(value);
     if (!player?.connected || !input || input.seq <= player.ack || this.state.phase === 'finished') return false;
-    if (!!this.state.infantry !== isFirearm(input.weapon)) return false;
+    if (!!this.state.infantry !== isInfantryWeapon(input.weapon)) return false;
     if (input.frag && (player.frag === undefined || !validThrowDistance(input.aimDistance))) return false;
     const previous = this.inputs.get(id);
     player.ack = input.seq;
@@ -454,6 +457,11 @@ export class OnlineSimulation {
       const fresh = received && this.state.time - received.at <= ONLINE_INPUT_TIMEOUT + EPSILON;
       const input = fresh ? { ...received.value, jump: received.pendingJump, reload: received.pendingReload }
         : { ...emptyOnlineInput(), yaw: player.yaw, pitch: player.pitch, weapon: player.weapon };
+      // Held fire and late network packets can still name the previous, empty weapon.
+      if (player.infantry && isInfantryWeapon(input.weapon)) {
+        input.weapon = usableWeapon(player.infantry, input.weapon);
+        if (input.weapon === 'knife') input.ads = input.reload = false;
+      }
       const fireInput = fresh ? received.pendingFire ?? (input.fire ? input : undefined) : undefined;
       const smokeInput = fresh ? received.pendingSmoke ?? (input.smoke && !received.smokeHeld ? input : undefined) : undefined;
       const flashInput = fresh ? received.pendingFlash ?? (input.flash && !received.flashHeld ? input : undefined) : undefined;
@@ -483,13 +491,13 @@ export class OnlineSimulation {
     }
     // Resolve shots only after both players have moved. A lethal simultaneous
     // exchange must not depend on whether the shooter was the room host.
-    const hits: { target: PlayerId; damage: number; owner: PlayerId; at: Point3; head: boolean }[] = [];
+    const hits: { target: PlayerId; damage: number; owner: PlayerId; at: Point3; head: boolean; weapon: InfantryWeapon }[] = [];
     for (const { player, next, input } of movement) {
       Object.assign(player, next);
       for (const timer of ['blind', 'smoked', 'cannonCooldown', 'mortarCooldown', 'invulnerable'] as const) {
         player[timer] = Math.max(0, player[timer] - FIXED_STEP);
       }
-      if (player.infantry && isFirearm(player.weapon)) {
+      if (player.infantry && isInfantryWeapon(player.weapon)) {
         advanceFirearm(player.infantry, player.weapon, !!input.reload, FIXED_STEP);
       } else if (player.mortarAmmo < 3) {
         player.mortarReload = Math.max(0, player.mortarReload - FIXED_STEP);
@@ -507,9 +515,14 @@ export class OnlineSimulation {
         continue;
       }
       if (fireInput) {
-        if (isFirearm(fireInput.weapon) && player.weapon === fireInput.weapon && player.cannonCooldown <= EPSILON) {
-          const hit = this.fireBullet(player, fireInput, fireInput.weapon);
-          if (hit) hits.push(hit);
+        if (player.infantry && isInfantryWeapon(fireInput.weapon) && player.cannonCooldown <= EPSILON) {
+          const weapon = usableWeapon(player.infantry, fireInput.weapon);
+          if (weapon === player.weapon) {
+            const hit = isFirearm(weapon) ? this.fireBullet(player, fireInput, weapon) : this.slash(player, fireInput);
+            if (hit) hits.push(hit);
+            player.weapon = usableWeapon(player.infantry, weapon);
+            if (player.weapon === 'knife') player.infantry.ads = false;
+          }
         } else if (fireInput.weapon === 'cannon' && player.cannonCooldown <= EPSILON) {
           player.cannonCooldown = ONLINE_CANNON_INTERVAL;
           this.launch(player, 'cannon', fireInput);
@@ -529,7 +542,7 @@ export class OnlineSimulation {
         this.launch(player, 'flash', flashInput);
       }
     }
-    for (const hit of hits) this.hurt(hit.target, hit.damage, hit.owner, hit.at, hit.head);
+    for (const hit of hits) this.hurt(hit.target, hit.damage, hit.owner, hit.at, hit.head, hit.weapon);
     if (this.state.radar && this.state.time - this.state.radar.time + EPSILON >= DELHI_SWEEP_SECONDS) {
       this.sweep();
     }
@@ -553,7 +566,36 @@ export class OnlineSimulation {
     if (this.state.events.length > 64) this.state.events.splice(0, this.state.events.length - 64);
   }
 
-  private fireBullet(player: OnlinePlayer, input: OnlineInput, weapon: InfantryWeapon) {
+  /** A short forward sweep, resolved with the same walls and team rules as rifle fire. */
+  private slash(player: OnlinePlayer, input: OnlineInput) {
+    const { interval, range, damage } = INFANTRY.knife;
+    player.cannonCooldown = interval;
+    const from = { x: player.x, y: player.y + eyeHeight(player) - 0.2, z: player.z };
+    this.event('shot', from, { owner: player.id, weapon: 'knife' });
+    const aim = cannonDirectionForAngles(input.yaw, input.pitch);
+    let nearest: number = range;
+    let target: PlayerId | undefined;
+    let at = from;
+    for (const rival of this.state.players) {
+      if (!rival.lives || rival.id === player.id || (this.state.squad && player.id !== 'p1' && rival.id !== 'p1')) continue;
+      const dx = rival.x - from.x, dz = rival.z - from.z;
+      const horizontal = Math.hypot(dx, dz);
+      if (horizontal > nearest) continue;
+      const y = clamp(from.y + aim.y * horizontal, rival.y + 0.25, rival.y + eyeHeight(rival));
+      const dy = y - from.y;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > nearest || dx * aim.x + dy * aim.y + dz * aim.z < 0.8 * distance) continue;
+      const end = { x: rival.x, y, z: rival.z };
+      const hit = this.firstCollision(from, end, player.id);
+      if (hit?.player !== rival.id) continue;
+      nearest = distance;
+      target = rival.id;
+      at = lerpPoint(from, end, hit.t);
+    }
+    if (target) return { target, damage, owner: player.id, at, head: false, weapon: 'knife' as const };
+  }
+
+  private fireBullet(player: OnlinePlayer, input: OnlineInput, weapon: Firearm) {
     const kit = player.infantry;
     if (!kit || kit.reload > 0 || !kit[weapon]) return;
     const { from, to } = fireRay(player, kit, weapon, input);
@@ -567,7 +609,7 @@ export class OnlineSimulation {
     }
     const spec = INFANTRY[weapon];
     return { target: hit.player, damage: hit.headshot ? spec.head : spec.damage,
-      owner: player.id, at, head: !!hit.headshot };
+      owner: player.id, at, head: !!hit.headshot, weapon };
   }
 
   private launch(player: OnlinePlayer, kind: OnlineProjectile['kind'], input: OnlineInput) {
@@ -752,12 +794,12 @@ export class OnlineSimulation {
     if (building.destroyed) this.event('blast', point, { owner });
   }
 
-  private hurt(id: PlayerId, damage: number, owner: PlayerId, point: Point3, headshot = false) {
+  private hurt(id: PlayerId, damage: number, owner: PlayerId, point: Point3, headshot = false, weapon?: InfantryWeapon) {
     const player = this.state.players.find((p) => p.id === id);
     if (!player || player.invulnerable > EPSILON || player.lives <= 0) return;
     player.lives = Math.max(0, player.lives - damage);
     player.invulnerable = player.infantry ? 0 : HIT_GRACE;
-    this.event('hurt', point, { player: id, owner, ...(headshot ? { headshot } : {}) });
+    this.event('hurt', point, { player: id, owner, ...(weapon ? { weapon } : {}), ...(headshot ? { headshot } : {}) });
     if (!player.infantry && this.state.squad && player.lives === 0) this.event('blast', player, { owner });
   }
 

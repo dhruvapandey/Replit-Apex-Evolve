@@ -1,6 +1,6 @@
-import { INFANTRY, isFirearm } from './infantry';
+import { hasKnife, INFANTRY, isInfantryWeapon, usableWeapon } from './infantry';
 import type { CameraMode } from './OnlineCanvas';
-import type { OnlinePlayer } from './protocol';
+import type { Firearm, InfantryState, OnlinePlayer } from './protocol';
 
 type StatusProps = { label: string; value?: number; health: boolean; rival?: boolean };
 
@@ -18,23 +18,45 @@ export function PlayerStatus({ label, value, health, rival }: StatusProps) {
   </div>;
 }
 
-export function InfantryLoadout({ player, camera }: { player: OnlinePlayer; camera: CameraMode }) {
-  const { weapon, infantry: kit } = player;
-  if (!kit || !isFirearm(weapon)) return null;
+function Magazine({ kit, weapon }: { kit: InfantryState; weapon: Firearm }) {
   const { capacity, reload } = INFANTRY[weapon];
   const ammo = kit[weapon];
+  const reserve = kit[`${weapon}Reserve`];
   const reloading = kit.reload > 0;
   const low = !reloading && ammo <= capacity / 5;
   const reloadSeconds = (Math.ceil(kit.reload * 10) / 10).toFixed(1);
-  return <aside className="online-loadout infantry-loadout" aria-label="Infantry loadout">
+  return <>
     <div className="infantry-weapon">
       <b>{weapon === 'rifle' ? 'AK-47' : 'P9'}</b>
-      <strong className={low ? 'low' : undefined}>{ammo} <em>/ {capacity}</em></strong>
+      <strong className={low ? 'low' : undefined}>
+        {ammo} <em>/ {reserve ?? capacity}{reserve !== undefined && ' SPARE'}</em>
+      </strong>
     </div>
     <div className="infantry-magazine">
       <i style={{ transform: `scaleX(${reloading ? 1 - kit.reload / reload : ammo / capacity})` }}/>
     </div>
-    <small>{reloading ? `RELOADING · ${reloadSeconds}s` : low ? 'LOW AMMO · R RELOAD' : '1 AK-47 · 2 P9'}</small>
+    {(reloading || reserve === 0 || low) && <small>
+      {reloading ? `RELOADING · ${reloadSeconds}s` : reserve === 0 ? 'LAST MAGAZINE' : 'LOW AMMO · R RELOAD'}
+    </small>}
+  </>;
+}
+
+export function InfantryLoadout({ player, camera }: { player: OnlinePlayer; camera: CameraMode }) {
+  const kit = player.infantry;
+  if (!kit || !isInfantryWeapon(player.weapon)) return null;
+  const weapon = usableWeapon(kit, player.weapon);
+  const rifle = usableWeapon(kit, 'rifle') === 'rifle';
+  const pistol = usableWeapon(kit, 'pistol') === 'pistol';
+  return <aside className="online-loadout infantry-loadout" aria-label="Infantry loadout">
+    {weapon === 'knife' ? <>
+      <div className="infantry-weapon"><b>KNIFE</b><em>MELEE · {INFANTRY.knife.range} M</em></div>
+      {!rifle && !pistol && <small>OUT OF AMMO</small>}
+    </> : <Magazine kit={kit} weapon={weapon} />}
+    <div className="infantry-slots">
+      <span aria-current={weapon === 'rifle'} className={!rifle ? 'spent' : undefined}>1 AK-47</span>
+      <span aria-current={weapon === 'pistol'} className={!pistol ? 'spent' : undefined}>2 P9</span>
+      {hasKnife(kit) && <span aria-current={weapon === 'knife'}>3 KNIFE</span>}
+    </div>
     <span>{camera === 'CHASE' ? 'THIRD' : 'FIRST'} PERSON{kit.crouch && ' · CROUCHED'}</span>
     <span>C SMOKE {player.smoke} · F FLASH {player.flash}</span>
   </aside>;

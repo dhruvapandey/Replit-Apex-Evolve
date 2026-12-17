@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OnlineClient, hasReservedSeat, multiplayerServerUrl, onlineInviteUrl, readInviteDeadline, roomCodeFromUrl } from './client';
+import { OnlineClient, hasReservedSeat, initialInfantry, multiplayerServerUrl, onlineInviteUrl, readInviteDeadline, roomCodeFromUrl } from './client';
 import { cleanPlayerName, emptyOnlineInput, normalizeRoomCode } from './protocol';
 import { OnlineSimulation } from './simulation';
 
 describe('online invitation routing', () => {
+  it('defaults to infantry except for explicit tank links and unflagged room invites', () => {
+    expect(initialInfantry('')).toBe(true);
+    expect(initialInfantry('?campaign=launch')).toBe(true);
+    expect(initialInfantry('?infantry=0')).toBe(false);
+    expect(initialInfantry('?room=ABC123')).toBe(false);
+    expect(initialInfantry('?room=ABC123&infantry=1')).toBe(true);
+  });
+
   it('requires a configured public backend and keeps credentials out of public origins', () => {
     expect(multiplayerServerUrl('', 'apex-evolve.pages.dev')).toBeNull();
     expect(multiplayerServerUrl('', 'localhost')).toBe('http://127.0.0.1:8787');

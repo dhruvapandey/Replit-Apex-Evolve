@@ -54,7 +54,19 @@ export function createInfantryAudio() {
       layer(rifle ? 170 : 295, rifle ? 0.235 : 0.158, 2.8 * level, 0.002, pan, 1.2);
       layer(rifle ? 890 : 1420, 0.32, 0.3 * level, 0.059, -0.35 * pan);
       if (local) layer(rifle ? 2310 : 3400, 0.042, 0.28, rifle ? 0.052 : 0.078, 0.15, 2.2);
+    } else if (e.kind === 'shot' && e.weapon === 'knife') {
+      // A brief cloth shift followed by a moving rush of air, not a gunshot.
+      const sweep = local ? 0.33 : 0;
+      layer(570, 0.16, 0.43 * level, 0, pan + sweep);
+      layer(1600, 0.18, 0.29 * level, 0.055, pan + sweep);
+      layer(3100, 0.145, 0.24 * level, 0.09, pan);
+      layer(980, 0.24, 0.54 * level, 0.12, pan - sweep);
     } else if (e.kind === 'hurt') {
+      if (e.weapon === 'knife') {
+        layer(216, 0.19, 2.3 * level, 0.1, pan);
+        layer(1420, 0.075, 0.36 * level, 0.1, pan);
+        return;
+      }
       if (local) {
         layer(2550, 0.05, 0.34, 0, 0, 2.8);
         if (e.headshot) layer(4450, 0.09, 0.46, 0.028, 0, 3);
@@ -76,6 +88,10 @@ export function createInfantryAudio() {
   }
   return {
     unlock, event,
+    drawKnife() {
+      layer(950, 0.13, 0.39, 0, 0.19);
+      layer(3600, 0.25, 0.23, 0.048, 0.21, 2.7);
+    },
     latch() {
       layer(1340, 0.09, 0.39, 0, 0.16);
       layer(3240, 0.074, 0.25, 0.073, 0.13, 2.7);

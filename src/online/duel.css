@@ -76,16 +76,20 @@
   background: var(--gold);
 }
 .rival .infantry-health i { background: #ff634b; }
-.duel-shell .infantry-loadout { min-width: 190px; font-variant-numeric: tabular-nums; }
-.infantry-weapon { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; }
+.duel-shell .infantry-loadout { width: 210px; font-variant-numeric: tabular-nums; }
+.infantry-weapon { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .infantry-weapon b { font-size: 21px; color: var(--gold); }
 .infantry-weapon strong { font: 400 32px/1.2 var(--display); }
 .infantry-weapon strong.low { color: #ff947d; }
-.infantry-weapon em { font: 600 18px var(--label); color: #d9dbda; }
+.infantry-weapon em { font: 600 15px var(--label); color: #d9dbda; }
 .infantry-magazine { margin: 6px 0; height: 3px; }
+.infantry-slots { display: flex; justify-content: space-around; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 6px; }
+.infantry-slots span[aria-current="true"] { color: var(--gold); }
+.infantry-slots span.spent { color: #c5c5c5; text-decoration: line-through; }
 .infantry-duel .online-controls { gap: .6em; letter-spacing: .03em; }
 .infantry-duel .online-final-score b { font-size: clamp(28px, 7vw, 40px); }
 .infantry-duel .online-arsenal, .infantry-duel .online-facts small { font-size: 13px; color: #f0ece3; }
+.infantry-duel .online-arsenal { flex-wrap: wrap; gap: 9px; }
 .patrol-count{position:absolute;top:20px;right:22px;padding:9px 12px;border-right:2px solid var(--gold);color:#ffda99;background:#12161bcb;letter-spacing:.09em;font-size:14px;pointer-events:none}
 .duel-shell .support-launcher{z-index:26;font:600 14px var(--label)}
 .squad-leader{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px 0;margin:14px 0;border-block:1px solid var(--line);font-size:16px;letter-spacing:.04em}

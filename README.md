@@ -24,6 +24,18 @@ keyboard and mouse. On a phone, use a WebGL 2 browser and turn it sideways for a
   set a waypoint. Opening the map or releasing controls pauses solo matches only.
 - Adjust aim sensitivity or render quality in **Settings**.
 
+### Delhi · Infantry
+
+Infantry is selected on a fresh visit. Choose Tanks on the menu or open
+`?infantry=0` for armor. Tank room invitations still open as tanks.
+
+Press **1** for the AK-47, **2** for the P9, or **3** for the knife. **Q**
+or the touch weapon button cycles usable weapons. **R** reloads from reserves.
+The HUD shows loaded rounds and spares separately. Each duelist gets 300 rifle
+and 90 pistol rounds in total per round. In Evolve you get the same supply;
+each bot gets 60 and 30. Empty guns switch automatically when no spares remain.
+The knife makes a short forward sweep on left click or **Slash**.
+
 ### Delhi · Infantry · Evolve 1v5
 
 The Scout hunts first, followed by the Flanker. Track down the other three guards

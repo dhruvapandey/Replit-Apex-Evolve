@@ -1,6 +1,6 @@
 import { Box3, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createSoldier, type InfantryPose } from './infantryModels';
+import { createSoldier, createViewWeapon, type InfantryPose } from './infantryModels';
 
 const idle: InfantryPose = {
   weapon: 'rifle', ads: 0, crouch: 0, reload: 0, recoil: 0,
@@ -24,9 +24,9 @@ function measure(model: ReturnType<typeof createSoldier>, pose: InfantryPose) {
 }
 
 describe('third-person infantry', () => {
-  it.each([true, false])('keeps both loadouts at hit-volume height (local: %s)', friendly => {
+  it.each([true, false])('keeps all three weapons at hit-volume height (local: %s)', friendly => {
     const model = createSoldier(friendly);
-    for (const weapon of ['rifle', 'pistol'] as const) {
+    for (const weapon of ['rifle', 'pistol', 'knife'] as const) {
       for (const crouch of [0, 1]) {
         const { bounds, draws, triangles } = measure(model, { ...idle, weapon, crouch });
         expect(bounds.min.y).toBeCloseTo(0, 3);
@@ -35,6 +35,16 @@ describe('third-person infantry', () => {
         expect(triangles).toBeLessThan(13_000);
       }
     }
+  });
+
+  it.each([true, false])('swings and recovers without a muzzle flash (local: %s)', friendly => {
+    const model = createSoldier(friendly);
+    const knife = { ...idle, weapon: 'knife' as const };
+    const start = measure(model, knife);
+    const strike = measure(model, { ...knife, slash: 0.28, recoil: 1 });
+    expect(strike.draws).toEqual(start.draws);
+    expect(strike.bounds.min.z).toBeLessThan(start.bounds.min.z - 0.1);
+    expect(measure(model, { ...knife, slash: 1 })).toEqual(start);
   });
 
   it.each([true, false])('maintains ground contact through full strides and crouching (local: %s)', friendly => {
@@ -46,4 +56,22 @@ describe('third-person infantry', () => {
       }
     }
   });
+});
+
+it('presents the knife to the right of the sights and sweeps across on attack', () => {
+  const { group, update } = createViewWeapon();
+  const sample = (slash: number) => {
+    update({ ...idle, weapon: 'knife', slash });
+    group.updateMatrixWorld();
+    expect(group.children.filter(child => child.visible)).toHaveLength(1);
+    const hand = group.children.find(child => child.visible)!.children[0];
+    return new Box3().setFromObject(hand, true);
+  };
+  const ready = sample(0);
+  expect(ready.min.x).toBeGreaterThan(0.03);
+  expect(ready.max.y).toBeLessThan(0);
+  expect(sample(0.28).min.x).toBeLessThan(0);
+  expect(sample(1)).toEqual(ready);
+  update(idle);
+  expect(group.children.filter(child => child.visible)).toHaveLength(1);
 });

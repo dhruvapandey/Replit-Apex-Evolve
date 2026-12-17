@@ -54,6 +54,12 @@ export function roomCodeFromUrl(search = window.location.search) {
   return normalizeRoomCode(new URLSearchParams(search).get('room') ?? '');
 }
 
+// Existing tank invites have a room code and no unit flag.
+export function initialInfantry(search = window.location.search) {
+  const unit = new URLSearchParams(search).get('infantry');
+  return unit === '1' || (unit !== '0' && roomCodeFromUrl(search).length !== 6);
+}
+
 function storageKey(endpoint: string, code: string) {
   return `apex-evolve:online:${endpoint}:${code}`;
 }

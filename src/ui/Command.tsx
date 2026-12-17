@@ -18,8 +18,8 @@ const tankControls = [
 ];
 const infantryControls = [
   ['W A S D', 'Move'], ['Shift', 'Hold to sprint'], ['X', 'Hold to crouch'], ['Space', 'Jump'],
-  ['Mouse', 'Look'], ['Right click / E', 'Hold to aim down sights'], ['Left click', 'Fire'],
-  ['1 / 2', 'AK-47 rifle / P9 pistol'], ['Q', 'Swap weapons'], ['R', 'Reload'],
+  ['Mouse', 'Look'], ['Right click / E', 'Hold to aim down sights'], ['Left click', 'Fire / slash'],
+  ['1 / 2 / 3', 'AK-47 / P9 pistol / knife'], ['Q', 'Cycle available weapons'], ['R', 'Reload from spare ammo'],
   ['C / F', 'Smoke / flash'], ['V', 'First / third person'],
   ['M', 'Tactical map & waypoint'], ['Esc', 'Release mouse / menu'],
 ];
@@ -38,9 +38,9 @@ const infantryTouchControls = [
   ['Left stick', 'Move. Push to edge to sprint.'],
   ['Swipe', 'Drag anywhere to look.'],
   ['ADS', 'Toggle aim down sights.'],
-  ['Fire', 'Hold to fire. Drag to aim.'],
-  ['Weapon', 'Switch AK-47 / P9.'],
-  ['Reload', 'Refill your magazine.'],
+  ['Fire / Slash', 'Hold to attack. Drag to aim.'],
+  ['Weapon', 'Cycle AK-47, P9 and knife.'],
+  ['Reload', 'Use spare rounds.'],
   ['Crouch', 'Toggle crouch.'],
   ['Jump', 'Tap to jump.'],
   ['Smoke / Flash', 'Tap to deploy.'],
@@ -56,9 +56,9 @@ const tankBrief = {
   online: 'Invite a friend to a private Delhi duel. You each have five lives. Radar updates every four seconds.',
 };
 const infantryBrief = {
-  solo: 'Hunt one rival on foot with an AK-47 and a P9 pistol. You each have 100 HP. One rifle headshot ends the duel.',
+  solo: 'Hunt one rival on foot. You each have 100 HP, an AK-47 and a P9 pistol. Run out of ammo and you’ll draw your knife.',
   squad: 'Move left for cover. Scout and Flanker hunt in turn. Find the three guards. Move after a kill: fallen enemies can give your position away.',
-  online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47 and a P9. Radar scans every four seconds.',
+  online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47, a P9 and a knife. Radar scans every four seconds.',
 };
 type Props = {
   touch: boolean;

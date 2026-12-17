@@ -1,5 +1,5 @@
 export type TouchAction = 'camera' | 'weapon' | 'center' | 'smoke' | 'flash' | 'pause'
-  | 'reload' | 'jump' | 'ads' | 'crouch' | 'rifle' | 'pistol';
+  | 'reload' | 'jump' | 'ads' | 'crouch' | 'rifle' | 'pistol' | 'knife';
 export type TouchHandlers = {
   drive: (x: number, z: number, sprint: boolean) => void;
   look: (dx: number, dy: number, x: number, y: number, firing: boolean) => void;

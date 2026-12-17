@@ -246,7 +246,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
               <div><b>{infantry ? '100' : '5'}</b><small>{infantry ? 'HP EACH' : 'LIVES EACH'}</small></div>
               <div><b>100%</b><small>EQUAL ARSENAL</small></div>
             </div>
-            <p className="online-arsenal">{infantry ? <>AK-47 <i /> P9 PISTOL</> : <>CANNON <i /> MORTAR</>} <i /> SMOKE <i /> FLASH</p>
+            <p className="online-arsenal">{infantry ? <>AK-47 <i /> P9 <i /> KNIFE</> : <>CANNON <i /> MORTAR</>} <i /> SMOKE <i /> FLASH</p>
           </div>
           <div className="online-room-form">
             <span className="online-eyebrow">{infantry ? 'PRIVATE INFANTRY DUEL' : 'PRIVATE COMBAT CHANNEL'}</span>
@@ -254,7 +254,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
             <label htmlFor="online-player-name">YOUR CALLSIGN</label>
             <input id="online-player-name" autoComplete="nickname" maxLength={20} placeholder="Commander" value={name} onChange={event => setName(event.target.value)} disabled={busy} />
             <label htmlFor="online-arena">{infantry ? 'INFANTRY · 100 HP EACH' : 'COMBAT ZONE'}</label>
-            {infantry ? <input id="online-arena" readOnly value="Delhi · AK-47 + P9" /> :
+            {infantry ? <input id="online-arena" readOnly value="Delhi · AK-47 + P9 + Knife" /> :
               <select id="online-arena" value={arena} onChange={event => setArena(event.target.value as ArenaId)} disabled={busy}>
                 {Object.values(ARENA_CONFIGS).map(config => <option key={config.id} value={config.id}>{config.name}</option>)}
               </select>}
@@ -370,8 +370,9 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
             </section>
           )}
           {playing && !touch && infantry && <footer className="online-controls">
-            WASD MOVE <i /> SHIFT SPRINT <i /> X CROUCH <i /> SPACE JUMP <i /> RIGHT CLICK / E AIM <i /> LEFT CLICK FIRE <i />
-            R RELOAD <i /> Q SWAP <i /> V VIEW <i /> M MAP <i /> ESC CURSOR
+            WASD MOVE <i /> SHIFT SPRINT <i /> X CROUCH <i /> SPACE JUMP <i />
+            {self.weapon === 'knife' ? 'LEFT CLICK SLASH' : <>RIGHT CLICK / E AIM <i /> LEFT CLICK FIRE <i /> R RELOAD</>}
+            <i /> Q CYCLE <i /> V VIEW <i /> M MAP <i /> ESC CURSOR
           </footer>}
           {playing && !touch && !infantry && <footer className="online-controls">
             WASD MOVE <i /> {city ? <>SHIFT SPRINT <i /> MOUSE AIM</> : 'MOUSE AIM'} <i /> HOLD CLICK FIRE <i /> Q WEAPON <i /> C SMOKE <i /> F FLASH <i />

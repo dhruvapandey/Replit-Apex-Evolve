@@ -18,7 +18,7 @@ import {
 import { predictOnlineMovement } from './simulation';
 import { onlineAimAppearance } from './aimAppearance';
 import { createArmor } from './armor';
-import { eyeHeight, INFANTRY } from './infantry';
+import { cycleWeapon, eyeHeight, INFANTRY, isInfantryWeapon, usableWeapon } from './infantry';
 import { createInfantryView } from './infantryView';
 import './infantryView.css';
 import { createDelhiEffects } from './delhiEffects';
@@ -55,9 +55,9 @@ const actions: Partial<Record<string, TouchAction>> = {
   KeyV: 'camera', KeyQ: 'weapon', KeyR: 'center', KeyC: 'smoke', KeyF: 'flash', Escape: 'pause',
 };
 const footActions: Partial<Record<string, TouchAction>> = {
-  ...actions, KeyR: 'reload', Space: 'jump', Digit1: 'rifle', Digit2: 'pistol',
+  ...actions, KeyR: 'reload', Space: 'jump', Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife',
 };
-const footKeys = new Set([...gameKeys, 'Space', 'ControlLeft', 'ControlRight', 'Digit1', 'Digit2', 'KeyE', 'KeyX']);
+const footKeys = new Set([...gameKeys, 'Space', 'ControlLeft', 'ControlRight', 'Digit1', 'Digit2', 'Digit3', 'KeyE', 'KeyX']);
 
 export function OnlineCanvas(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -114,7 +114,7 @@ export function OnlineCanvas(props: Props) {
     canvas.tabIndex = 0;
     canvas.setAttribute('aria-label', infantry ? touch
       ? 'Infantry. Left stick to move, swipe to aim, hold Fire to shoot, tap ADS to zoom.'
-      : 'Infantry. Click to control. WASD move, Shift sprint, X or Ctrl crouch, Space jump, right click or E aim, left click fire, R reload, Q or 1 and 2 weapon, V camera, C smoke, F flash, Escape release.'
+      : 'Infantry. Click to control. WASD move, Shift sprint, X or Ctrl crouch, Space jump, right click or E aim, left click attack, R reload, Q cycle weapons, 1 AK-47, 2 pistol, 3 knife, V camera, C smoke, F flash, Escape release.'
       : touch
       ? 'Tank arena. Left stick to drive, swipe to aim, hold Fire to shoot.'
       : 'Tank arena. Click to control. WASD move, Shift sprint in Delhi, mouse aim, V camera, Q weapon, C smoke, F flash, Escape release.');
@@ -272,6 +272,7 @@ export function OnlineCanvas(props: Props) {
     setCaptured(false);
     setFallback(false);
     const updateAimAppearance = () => {
+      if (weapon === 'knife') ads = aimButton = false;
       const appearance = onlineAimAppearance(weapon);
       canvas.style.cursor = !engaged ? 'default' : mode === 'TACTICAL' || fallbackLook ? appearance.cursor : 'none';
       aimMarker.material.color.setHex(appearance.color);
@@ -477,7 +478,7 @@ export function OnlineCanvas(props: Props) {
       }
     };
     const aimDownSights = (active: boolean) => {
-      if (ads === active) return;
+      if (ads === active || weapon === 'knife') return;
       // Outside pointer lock, move the optic onto the point under the cursor.
       // From there, sights and shot direction both follow the centered lens.
       if (active && freePointer) {
@@ -508,9 +509,14 @@ export function OnlineCanvas(props: Props) {
       if (!engaged || callbacks.current.snapshot.phase !== 'playing') return;
       if (action === 'pause') { release(); return; }
       if (action === 'camera') switchCamera();
-      if (action === 'weapon' || action === 'rifle' || action === 'pistol') {
-        if (infantry) weapon = action !== 'weapon' ? action : weapon === 'rifle' ? 'pistol' : 'rifle';
-        else {
+      if (action === 'weapon' || isInfantryWeapon(action)) {
+        if (infantry) {
+          const kit = callbacks.current.snapshot.players.find(p => p.id === playerId)?.infantry;
+          if (!kit || !isInfantryWeapon(weapon)) return;
+          const next = action === 'weapon' ? cycleWeapon(kit, weapon) : action;
+          if (next !== usableWeapon(kit, next)) return;
+          weapon = next;
+        } else {
           weapon = weapon === 'cannon' ? 'mortar' : 'cannon';
           if (mode !== 'TACTICAL') pitch = weapon === 'mortar' && !fallbackLook ? Math.PI / 4 : 0;
         }
@@ -522,7 +528,7 @@ export function OnlineCanvas(props: Props) {
       // Only the movement frame enters the prediction/replay queue. Latch
       // jumps there for one frame so local and server vertical velocity agree.
       if (action === 'jump') jump = true;
-      if (action === 'reload') sendInput({ ...makeInput(), reload: true });
+      if (action === 'reload' && weapon !== 'knife') sendInput({ ...makeInput(), reload: true });
       if (action === 'center') {
         pointer.set(0, 0);
         edgeTurn = 0;
@@ -693,6 +699,14 @@ export function OnlineCanvas(props: Props) {
             updateAimAppearance();
             callbacks.current.onWeaponChange?.(weapon);
             correction.set(0, 0, 0);
+          } else if (self.infantry && isInfantryWeapon(weapon)) {
+            // Only reconcile depletion. A late snapshot must not undo a manual swap.
+            const next = usableWeapon(self.infantry, weapon);
+            if (next !== weapon) {
+              weapon = next;
+              updateAimAppearance();
+              callbacks.current.onWeaponChange?.(weapon);
+            }
           }
           if (predicted) previousPosition.set(predicted.x, predicted.y, predicted.z).add(correction);
           predicted = { ...self };
@@ -1015,7 +1029,7 @@ export function OnlineCanvas(props: Props) {
         <button type="button" className="take-control" onClick={() => captureRef.current()}>Click to take control</button>
       )}
       {playing && captured && fallback && (
-        <div className="edge-hint">Move mouse to screen edge to keep turning{infantry && ' · Hold E to aim'}</div>
+        <div className="edge-hint">Move mouse to screen edge to keep turning{infantry && aimWeapon !== 'knife' && ' · Hold E to aim'}</div>
       )}
       {failure && <div role="alert" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center',
         color: '#ffe0c6', background: '#0a2029', padding: 30, textAlign: 'center', zIndex: 7 }}>{failure}</div>}

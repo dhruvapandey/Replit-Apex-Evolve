@@ -58,11 +58,18 @@ describe('Delhi Infantry rooms', () => {
     expect(host.messages.at(-1)).toMatchObject({ type: 'error', code: 'invalid-input' });
     guest.send({ type: 'input', input: { ...emptyOnlineInput(2), weapon: 'rifle', fire: true, rifle: 200, ads: true } });
     advance(50, true);
-    expect(room.simulation.state.players[1].infantry).toMatchObject({ rifle: 29, ads: true });
+    expect(room.simulation.state.players[1].infantry).toMatchObject({ rifle: 29, rifleReserve: 270, ads: true });
+    guest.send({ type: 'input', input: { ...emptyOnlineInput(3), weapon: 'rifle', reload: true, rifleReserve: 999 } });
+    advance(2300, true);
+    guest.send({ type: 'input', input: { ...emptyOnlineInput(4), weapon: 'knife', fire: true, ads: true } });
+    advance(60, true);
+    expect(room.simulation.state.events.at(-1)).toMatchObject({ owner: 'p2', weapon: 'knife', kind: 'shot' });
     guest.disconnect();
     const returning = peer();
     returning.send({ ...join, token: welcome(guest.messages).token });
-    expect(welcome(returning.messages).snapshot.players[1].infantry?.rifle).toBe(29);
+    expect(welcome(returning.messages).snapshot.players[1]).toMatchObject({
+      weapon: 'knife', infantry: { rifle: 30, rifleReserve: 269, pistol: 15, pistolReserve: 75, ads: false },
+    });
     expect(() => hub.create('city-island', 'OTHER1', undefined, true)).toThrow(/Delhi/);
     expect(validateInput({ ...emptyOnlineInput(), crouch: 5 })).toBeNull();
   });

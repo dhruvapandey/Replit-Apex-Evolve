@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createInfantryAudio } from './infantryAudio';
 import { createCasualty } from './infantryFallen';
-import { INFANTRY, isFirearm } from './infantry';
+import { INFANTRY, isFirearm, isInfantryWeapon } from './infantry';
 import { createSoldier, createViewWeapon, type InfantryPose } from './infantryModels';
 import { ADS_ZOOM } from './mouseAim';
 import type { OnlineEvent, OnlinePlayer, OnlineWeapon, PlayerId } from './protocol';
@@ -25,7 +25,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     const model = createSoldier(id === local);
     scene.add(model.group);
     return [id, { model, casualty: createCasualty(model), last: new THREE.Vector3(),
-      recoil: 0, movement: 0, sprint: 0, aim: 0, stride: 0 }];
+      recoil: 0, movement: 0, sprint: 0, aim: 0, stride: 0, slash: 1 }];
   }));
   const directions = new THREE.Vector3();
   const traces = Array.from({ length: 16 }, () => {
@@ -57,8 +57,12 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
         danger = 0.84;
       }
     }
-    if (e.kind !== 'shot' || !e.owner || !isFirearm(e.weapon)) return;
+    if (e.kind !== 'shot' || !e.owner || !isInfantryWeapon(e.weapon)) return;
     const unit = units.get(e.owner);
+    if (e.weapon === 'knife') {
+      if (unit) unit.slash = 0;
+      return;
+    }
     if (unit) unit.recoil = 1;
     if (!e.end) return;
     const length = directions.set(e.end.x - e.x, e.end.y - e.y, e.end.z - e.z).length();
@@ -83,7 +87,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
   }
   function pose(player: OnlinePlayer, dt: number, current: OnlineWeapon, pitch: number, ads: boolean) {
     const kit = player.infantry;
-    if (!kit || !isFirearm(current)) return;
+    if (!kit || !isInfantryWeapon(current)) return;
     const unit = units.get(player.id)!;
     unit.casualty.reset();
     const self = player.id === local;
@@ -95,15 +99,20 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     unit.movement += (Math.min(1, speed / INFANTRY.walk) - unit.movement) * blend;
     unit.sprint += (+(!ads && speed > INFANTRY.walk + 1) - unit.sprint) * blend;
     unit.aim += (+(ads && !kit.reload) - unit.aim) * (1 - Math.exp(-24 * dt));
+    if (current === 'knife') {
+      unit.aim = unit.recoil = 0;
+      unit.slash = Math.min(1, unit.slash + dt / INFANTRY.knife.interval);
+    } else unit.slash = 1;
     unit.stride += dt;
     const state: InfantryPose = {
-      weapon: current, ads: unit.aim, crouch: +kit.crouch, recoil: unit.recoil,
+      weapon: current, ads: unit.aim, crouch: +kit.crouch, recoil: unit.recoil, slash: unit.slash,
       movement: unit.movement, sprint: unit.sprint, time: unit.stride, pitch,
-      reload: kit.reload && player.weapon === current ? 1 - kit.reload / INFANTRY[current].reload : 0,
+      reload: kit.reload && player.weapon === current && isFirearm(current) ? 1 - kit.reload / INFANTRY[current].reload : 0,
     };
     if (unit.model.group.visible) unit.model.update(state);
     if (self) {
-      if (weapon !== current || !!reload !== !!kit.reload) audio.latch();
+      if (weapon !== current && current === 'knife') audio.drawKnife();
+      else if (weapon !== current || !!reload !== !!kit.reload) audio.latch();
       weapon = current;
       reload = kit.reload;
       if (travel < 1 && !kit.vy) distanceWalked += travel;

@@ -22,11 +22,14 @@ export const DELHI_SWEEP_SECONDS = 4;
 // The extra seats are local AI only. Online rooms still admit two players.
 export const SQUAD_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'] as const;
 export type PlayerId = typeof SQUAD_IDS[number];
-export type InfantryWeapon = 'rifle' | 'pistol';
+export type Firearm = 'rifle' | 'pistol';
+export type InfantryWeapon = Firearm | 'knife';
 export type OnlineWeapon = 'cannon' | 'mortar' | InfantryWeapon;
 export type InfantryState = {
   rifle: number;
   pistol: number;
+  rifleReserve: number;
+  pistolReserve: number;
   reload: number;
   crouch: boolean;
   ads: boolean;

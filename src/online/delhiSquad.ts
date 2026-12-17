@@ -69,7 +69,7 @@ export function createDelhiSquad(seed: string, infantry = false) {
         const index = DELHI_SQUAD.findIndex(member => member.id === event.owner);
         if (index < 0) continue;
         if (event.kind === 'shot' && (event.weapon === 'cannon' || event.weapon === 'mortar'
-          || event.weapon === 'rifle' || event.weapon === 'pistol' || event.weapon === 'frag')) {
+          || event.weapon === 'rifle' || event.weapon === 'pistol' || event.weapon === 'knife' || event.weapon === 'frag')) {
           results[index].shots++;
         }
         if (event.kind === 'hurt' && event.player === 'p1') results[index].hits++;

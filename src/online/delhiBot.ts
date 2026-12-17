@@ -4,7 +4,7 @@ import { tankPositionBlocked, type XzPoint } from '../game/physics';
 import { specialistProfile } from '../game/enemyAi';
 import { founderAmbush, type DelhiGenome } from './delhiSquad';
 import { delhiRoute, delhiVisible } from './delhiNavigation';
-import { eyeHeight } from './infantry';
+import { eyeHeight, INFANTRY, usableWeapon } from './infantry';
 import { ambushPost, casualtyWatch } from './infantryTactics';
 import { activeHunter, specialist } from './squadRoles';
 import { patrolPost, steerSquad } from './squadTactics';
@@ -50,6 +50,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
   let burst = 0;
   let velocity = { x: 0, z: 0 };
   let route: XzPoint[] = [];
+  let knifePost: XzPoint | undefined;
   let crossing: XzPoint | undefined;
   let seed = 0;
   let post: ReturnType<typeof ambushPost>;
@@ -63,6 +64,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (!self?.lives || !target?.lives || state.phase !== 'playing') return input;
     const time = state.time;
     const infantry = self.infantry;
+    if (infantry) input.weapon = usableWeapon(infantry, 'rifle');
     const role = state.squad ? specialty : undefined;
     const stats = state.squad ? genes : undefined;
     const power = stats ? state.squadPower ?? 1 : 1;
@@ -73,6 +75,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (round !== state.round || time < lastTime) {
       round = state.round;
       route = [];
+      knifePost = undefined;
       lastSeen = undefined;
       lastCorner = undefined;
       home = { x: self.x, z: self.z };
@@ -123,9 +126,50 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       return input;
     }
     const alertness = hideouts ? ambush : 0;
+    if (input.weapon === 'knife') {
+      // A dry guard defends the post where it ran out of ammunition, including
+      // an inherited ambush court. Only the active hunter leaves its sector.
+      if (!knifePost) {
+        knifePost = { x: self.x, z: self.z };
+        nextRoute = 0;
+      }
+      if (visible) lastSeen = contact;
+      const anchor = knifePost;
+      const goal = contact && (!guard || distance(contact, anchor) <= 10) ? contact : anchor;
+      // Leave room for vertical separation from a crouching target.
+      const strike = visible && distance(self, target) <= INFANTRY.knife.range - 0.4;
+      if (!strike && time >= nextRoute) {
+        route = delhiRoute(self, goal, state.buildings, hideouts).slice(1);
+        // A nearby radar dot can require a long detour around a city block.
+        if (guard && goal !== anchor && route.some(step => distance(step, anchor) > 12)) {
+          route = delhiRoute(self, anchor, state.buildings, hideouts).slice(1);
+        }
+        nextRoute = time + 0.3;
+      }
+      while (route.length && distance(self, route[0]) < 0.25) route.shift();
+      if (!strike && route.length) {
+        const step = route[0];
+        const scale = pace / distance(self, step);
+        input.moveX = (step.x - self.x) * scale;
+        input.moveZ = (step.z - self.z) * scale;
+        input.sprint = true;
+      }
+      const aim = visible ? target : route[0] ?? contact;
+      if (aim) {
+        const bearing = Math.atan2(self.x - aim.x, self.z - aim.z);
+        const error = turn(input, self.yaw, bearing, 4.5 * dt * power);
+        if (strike) {
+          input.pitch = Math.atan2(target.y + eyeHeight(target) * 0.67 - self.y - 1.65, distance(self, target));
+          input.fire = time >= nextAction && error < 0.15 && self.cannonCooldown <= dt + 1e-7;
+        }
+      }
+      return input;
+    }
     if (infantry && !visible) {
       input.sprint = !guard;
-      input.reload = infantry.rifle < 13 && infantry.reload === 0;
+      input.reload = infantry.reload === 0 && (input.weapon === 'rifle'
+        ? infantry.rifle < 13 && infantry.rifleReserve > 0
+        : infantry.pistol < 7 && infantry.pistolReserve > 0);
       burst = 0;
     }
     let lookAt: XzPoint | undefined;
@@ -266,7 +310,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
         nextAction = time + 1.4;
         return input;
       }
-      if (infantry.reload) return input;
+      if (infantry.reload || !(input.weapon === 'rifle' ? infantry.rifle : infantry.pistol)) return input;
       if (!burst && range > 12 && range < 34 && self.flash && time >= nextFlash
         && (role === 'artillery' || (shots >= 2 && range < 32))) {
         input.flash = true;

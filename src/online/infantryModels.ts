@@ -3,19 +3,23 @@ import { contactShadow } from './armorGeometry';
 import { CAMO, fieldCloth, Uniform, type Point } from './infantryCloth';
 import { BLACK, DARK, EDGE, KURTA, SCARF, SIDES, STRAP, WEB, head, torso } from './infantryKit';
 import { leg } from './infantryLegs';
+import { fieldKnife, slashPose } from './infantryKnife';
 import { tailorTunic } from './infantryTunic';
+import type { InfantryWeapon } from './protocol';
 import { muzzleFlash, type InfantryPose } from './infantryWeapons';
 export { createViewWeapon, type InfantryPose } from './infantryWeapons';
 
 // Street models face -Z, in millimetres. Both hands and their weapon share
 // a draw and pivot, so the grip and cheek weld hold together under recoil.
-function sleeve(b: Uniform, friendly: boolean, side: number, pistol: boolean) {
+function sleeve(b: Uniform, friendly: boolean, side: number, weapon: InfantryWeapon) {
   const right = side > 0;
   const fabric = friendly ? CAMO : KURTA;
   const shoulder: Point = [side * 193, -3, side * 61];
-  const elbow: Point = pistol ? [side * 221, -148, right ? -184 : -283] :
+  const elbow: Point = weapon === 'knife' ? [side * 258, -206, right ? -96 : -250] :
+    weapon === 'pistol' ? [side * 221, -148, right ? -184 : -283] :
     right ? [319, -174, -92] : [-151, -174, -317];
-  const hand: Point = pistol ? [side * 34, -21, -484] :
+  const hand: Point = weapon === 'knife' ? right ? [202, -93, -378] : [-121, -15, -411] :
+    weapon === 'pistol' ? [side * 34, -21, -484] :
     right ? [150, -32, -253] : [86, 22, -543];
   const axis = (a: Point, c: Point) => {
     const dir = new THREE.Vector3(...c).sub(new THREE.Vector3(...a));
@@ -82,7 +86,7 @@ function sleeve(b: Uniform, friendly: boolean, side: number, pistol: boolean) {
     const [x, h, z] = hand;
     b.rail(DARK, [x + 20 * side, h + 16, z + 19], [x - 25 * side, h + 41, z - 27], 14);
     for (let i = 0; i < 4; i++) {
-      if (!pistol && !right) {
+      if (weapon === 'rifle' && !right) {
         b.box(DARK, [132, 20, -517 - 20 * i], [70, 33, 18], [0.09, 0, 0.28], 6);
       } else {
         const fingerY = h + 29 - i * 18;
@@ -96,21 +100,23 @@ function sleeve(b: Uniform, friendly: boolean, side: number, pistol: boolean) {
     [-50, 63, 79], [-24, 84, 123], [23, 95, 133], [49, 75, 106],
   ], new THREE.Euler(right ? -0.25 : 0.42, 0, 0), 8);
   b.box(DARK, [hand[0] + 33 * side, hand[1], hand[2]], [47, 78, 85], [0.23, 0, 0], 13);
-  if (!pistol && !right) {
+  if (weapon === 'rifle' && !right) {
     for (let i = 0; i < 4; i++) {
       b.box(DARK, [135, 23, -517 - 20 * i], [69, 39, 18], [0.09, 0, 0.28], 5);
     }
   }
 }
 
-function shoulders(pistol: boolean, friendly: boolean) {
+function shoulders(weapon: InfantryWeapon, friendly: boolean) {
   const b = new Uniform();
-  for (const side of SIDES) sleeve(b, friendly, side, pistol);
-  if (pistol) {
+  for (const side of SIDES) sleeve(b, friendly, side, weapon);
+  if (weapon === 'pistol') {
     b.box(BLACK, [0, 1, -505], [44, 140, 52], [-0.2, 0, 0]);
     b.box(EDGE, [0, 68, -582], [47, 54, 226], undefined, 7);
     b.drum(BLACK, [0, 68, -682], 16, 45, 'z', 8);
     b.box(DARK, [0, 103, -673], [11, 18, 11]);
+  } else if (weapon === 'knife') {
+    fieldKnife(b, [194, -93, -393]);
   } else {
     // Timber stock and handguard, stamped receiver, curved magazine and reflex sight.
     const x = 128;
@@ -157,8 +163,9 @@ export function createSoldier(friendly: boolean) {
   const drape = friendly ? undefined : tailorTunic(body);
   const headgear = part(head(friendly), spine);
   const legs = SIDES.map(side => leg(hips, cloth, side, friendly));
-  const rifle = part(shoulders(false, friendly), arms);
-  const pistol = part(shoulders(true, friendly), arms);
+  const rifle = part(shoulders('rifle', friendly), arms);
+  const pistol = part(shoulders('pistol', friendly), arms);
+  const knife = part(shoulders('knife', friendly), arms);
   const flash = muzzleFlash();
   arms.add(flash);
   let cycle = 0, previous = 0;
@@ -185,11 +192,22 @@ export function createSoldier(friendly: boolean) {
     const small = pose.weapon === 'pistol';
     headgear.position.set(small ? 14 : 52 + 16 * ads, 767 - 18 * ads + 3 * breath, -35 - 17 * ads);
     headgear.rotation.set(pitch * 0.65 - lean - 0.09 - lowering * 0.27, 0.04, small ? 0 : -0.12);
-    rifle.visible = !small;
+    rifle.visible = pose.weapon === 'rifle';
     pistol.visible = small;
+    knife.visible = pose.weapon === 'knife';
+    if (knife.visible) {
+      const { wind, cut, reach } = slashPose(pose.slash ?? 0);
+      spine.rotation.x -= 0.16 * reach;
+      body.rotation.y += 0.55 * cut - 0.12 * wind;
+      arms.position.set(0, 535 + 4 * breath + 68 * reach, -19 - 85 * reach);
+      arms.rotation.set(pitch - lean - 0.14 + 0.22 * wind + 0.27 * reach - 0.17 * cut,
+        0.12 + 0.76 * cut - 0.21 * wind, -0.12 - 0.33 * cut + 0.08 * stride, 'YXZ');
+      flash.visible = false;
+      return;
+    }
     arms.position.set(0, 548 + 24 * ads + 4 * breath, -11 + 28 * recoil);
     arms.rotation.set(pitch - lean + recoil * 0.09 - lowering * 0.49 - sprint * 0.42,
-      0.041 * stride + 0.2 * sprint, -0.53 * lowering + 0.03 * sway);
+      0.041 * stride + 0.2 * sprint, -0.53 * lowering + 0.03 * sway, 'XYZ');
     flash.position.set(small ? 0 : 128, small ? 68 : 74, small ? -706 : -908);
     flash.visible = recoil > 0.7;
     flash.rotation.z = time * 65;
@@ -212,7 +230,7 @@ export function createSoldier(friendly: boolean) {
     headgear.position.set(35 * side, 767, -35 + 20 * settle);
     headgear.rotation.set(-0.22, settle * 0.91, -side * 0.11);
     arms.position.set(0, 548, -11 - 65 * settle);
-    arms.rotation.set(-1.39 * settle, side * 0.08 * settle, side * 0.27 * settle);
+    arms.rotation.set(-1.39 * settle, side * 0.08 * settle, side * 0.27 * settle, 'XYZ');
     flash.visible = false;
     shadow.scale.set(0.19, 0.145 + 0.18 * fall, 1);
   }

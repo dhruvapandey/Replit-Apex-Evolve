@@ -4,7 +4,7 @@ import {
   type OnlineInput, type PlayerId, type ServerMessage,
 } from '../src/online/protocol';
 import { normalizeOnlineInput, OnlineSimulation } from '../src/online/simulation';
-import { isFirearm } from '../src/online/infantry';
+import { isInfantryWeapon } from '../src/online/infantry';
 
 export const MAX_MESSAGE_BYTES = 4096;
 export const RECONNECT_GRACE_MS = 30_000;
@@ -188,7 +188,7 @@ export class RoomHub {
     if (message.type === 'input') {
       if (++connection.bucket.inputs > 60) { this.error(connection, 'rate-limit', 'Send controls at no more than 30 Hz.', true); return; }
       const input = validateInput(message.input);
-      if (!input || isFirearm(input.weapon) !== !!room.simulation.state.infantry) {
+      if (!input || isInfantryWeapon(input.weapon) !== !!room.simulation.state.infantry) {
         this.error(connection, 'invalid-input', 'Invalid controls.'); return;
       }
       room.simulation.setInput(seat.id, input);

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { ArmorBatch, weatheredPaint } from './armorGeometry';
+import { fieldKnife, slashPose } from './infantryKnife';
+import type { InfantryWeapon } from './protocol';
 
 /** Interpolated visual state only. Times are seconds, pitch is in radians;
  * reload progresses 0 → 1 (0 idle), all other intensities are normalized. */
 export type InfantryPose = {
-  weapon: 'rifle' | 'pistol';
+  weapon: InfantryWeapon;
+  slash?: number;
   ads: number;
   crouch: number;
   reload: number;
@@ -320,6 +323,65 @@ function makeWeapon(sidearm: boolean, metal: THREE.Material, cloth: THREE.Materi
   return { root, animate };
 }
 
+function makeKnife(metal: THREE.Material, cloth: THREE.Material) {
+  const root = new THREE.Group(), grip = new THREE.Group();
+  root.add(grip);
+  const blade = new ArmorBatch();
+  fieldKnife(blade, [0, 0, 0], true);
+  bake(blade, metal, grip);
+
+  // Closed fist around the hilt. Thumb folds back over the index finger.
+  const fist = new ArmorBatch(), guard = new ArmorBatch();
+  fist.box(HIDE, [28, 0, 8], [55, 105, 88], undefined, 21);
+  fist.box(PAD, [43, 0, 0], [37, 85, 72], undefined, 15);
+  fist.box(HIDE, [0, 15, 29], [75, 76, 37], undefined, 16);
+  fist.box(HIDE, [-26, 33, 6], [31, 28, 74], [0.23, -0.13, 0], 12);
+  fist.box(PAD, [-35, 40, -15], [20, 27, 39], [0.22, -0.27, 0], 8);
+  for (let i = 0; i < 4; i++) {
+    const y = 37 - i * 24;
+    fist.box(HIDE, [3, y, -33], [76 - 3 * i, 24, 32], [0, -0.07, 0], 11);
+    fist.box(PAD, [-25, y, -15], [26, 23, 44], [0, -0.24, 0], 9);
+    fist.box(BLACK, [40, y, -35], [23, 20, 23], [0, 0.5, 0], 7);
+  }
+  bake(fist, cloth, grip);
+
+  // Open off-hand, fingers relaxed and slightly curled toward the palm.
+  guard.box(HIDE, [0, 0, -40], [94, 52, 114], undefined, 23);
+  guard.box(PAD, [1, 23, -42], [75, 18, 69], undefined, 8);
+  guard.box(HIDE, [47, -7, -49], [40, 46, 72], [0, -0.53, 0], 17);
+  guard.box(PAD, [65, -16, -85], [31, 34, 55], [-0.3, -0.22, 0], 13);
+  for (let i = 0; i < 4; i++) {
+    const x = 33 - i * 22, z = -99 + (i === 3 ? 18 : i === 1 ? -4 : 0);
+    guard.box(BLACK, [x, 17, -79], [20, 25, 27], [0.31, 0, 0], 7);
+    guard.box(HIDE, [x, -2, z], [22, 31, 53], [-0.16, (i - 1) * 0.08, 0], 10);
+    guard.box(PAD, [x + 3 - 3 * i, -21, z - 33], [20, 25, 44], [-0.81, 0, 0], 9);
+  }
+  const free = bake(guard, cloth, root);
+  const left = forearm(cloth, root), right = forearm(cloth, root);
+  const axis = new THREE.Vector3(0, 0, 1), direction = new THREE.Vector3();
+  function sleeve(arm: THREE.Mesh, side: number) {
+    direction.set(side * 276, -316, -34).sub(arm.position);
+    arm.scale.z = Math.max(1, direction.length() / 330);
+    arm.quaternion.setFromUnitVectors(axis, direction.normalize());
+  }
+  function animate(pose: InfantryPose, sway: number, rise: number) {
+    const { wind, cut, reach } = slashPose(pose.slash ?? 0);
+    const run = pose.sprint * (1 - reach);
+    grip.position.set(236 + 11 * sway + 47 * wind - 303 * cut - 30 * reach,
+      -178 + rise + 38 * wind + 115 * reach - 20 * cut - 34 * run,
+      -405 + 30 * wind - 185 * reach - 16 * cut);
+    grip.rotation.set(-1.18 + 0.16 * wind - 0.47 * cut + 0.05 * reach + 0.12 * run,
+      0.63 - 0.35 * wind + 0.49 * cut + 0.29 * run, 0.13 + sway * 0.04, 'YXZ');
+    right.position.set(24, -42, 20).applyQuaternion(grip.quaternion).add(grip.position);
+    free.position.set(-207 - 19 * sway - 42 * cut, -207 - rise - 66 * cut - 21 * run, -392 + 85 * cut);
+    free.rotation.set(0.34, -0.4, -0.57 + sway * 0.07);
+    left.position.copy(free.position);
+    sleeve(left, -1);
+    sleeve(right, 1);
+  }
+  return { root, animate };
+}
+
 /** Render in camera space, vertical FOV 62°, near = 0.01. The optical axis
  * remains still at full ADS; bob and breathing apply to the hip pose only. */
 export function createViewWeapon() {
@@ -332,14 +394,16 @@ export function createViewWeapon() {
   cloth.metalness = 0;
   const longGun = makeWeapon(false, metal, cloth);
   const sidearm = makeWeapon(true, metal, cloth);
-  group.add(longGun.root, sidearm.root);
+  const knife = makeKnife(metal, cloth);
+  group.add(longGun.root, sidearm.root, knife.root);
 
   function update(pose: InfantryPose) {
     const { time, ads, movement, recoil, reload, crouch } = pose;
     const small = pose.weapon === 'pistol';
     const active = small ? sidearm : longGun;
     sidearm.root.visible = small;
-    longGun.root.visible = !small;
+    longGun.root.visible = pose.weapon === 'rifle';
+    knife.root.visible = pose.weapon === 'knife';
     const cycle = time * 11;
     const loading = smoothstep(reload, 0, 0.2) - smoothstep(reload, 0.71, 1);
     const hip = 1 - ads;
@@ -348,6 +412,12 @@ export function createViewWeapon() {
     const rise = (movement * Math.cos(2 * cycle) * 6 + Math.sin(time * 2.4) * 2) * hip;
     const kick = recoil * (small ? 1.4 : 1) * (1 - 0.64 * ads);
     group.scale.setScalar(0.001);
+    if (knife.root.visible) {
+      group.position.set(0, 0, 0);
+      group.rotation.set(0, 0, 0);
+      knife.animate(pose, sway, rise);
+      return;
+    }
     group.position.set(
       ((small ? 119 : 168) * hip + 11 * sway - run * 16 - loading * 31) * 0.001,
       (lerp(small ? -133 : -165, small ? -40 : -88, ads) + rise + 7 * crouch * hip

@@ -16,6 +16,7 @@ const MORTAR_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(MORTAR_CURSO
 const APPEARANCES: Record<OnlineWeapon, OnlineAimAppearance> = Object.freeze({
   rifle: Object.freeze({ cursor: 'none', color: 0xfff6d6, markerScale: 1 }),
   pistol: Object.freeze({ cursor: 'none', color: 0xfff6d6, markerScale: 1 }),
+  knife: Object.freeze({ cursor: 'none', color: 0xfff6d6, markerScale: 1 }),
   cannon: Object.freeze({ cursor: 'crosshair', color: 0x9affea, markerScale: 1 }),
   mortar: Object.freeze({ cursor: MORTAR_CURSOR, color: 0xffad45, markerScale: 5 }),
 });
