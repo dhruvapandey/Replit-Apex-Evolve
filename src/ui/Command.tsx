@@ -70,7 +70,7 @@ type Props = {
 };
 
 export function Command({ settings, change, enter, touch, infantry, setInfantry }: Props) {
-  const [mode, choose] = useState<Mode>('solo');
+  const [mode, choose] = useState<Mode>('squad');
   const [panel, open] = useState<'controls' | 'map' | 'settings' | null>(null);
   const controls = infantry ? infantryControls : tankControls;
   const touchControls = infantry ? infantryTouchControls : tankTouchControls;
