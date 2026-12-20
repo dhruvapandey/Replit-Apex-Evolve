@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { delhiWalls } from '../game/delhi';
 import { DELHI_HIDEOUTS, hideoutPoint } from '../game/delhiHideouts';
 import { tankPositionBlocked } from '../game/physics';
+import { createDelhiBot } from './delhiBot';
+import { delhiVisible } from './delhiNavigation';
 import { createStealthDirector } from './stealth';
 import { ONLINE_TICK_RATE } from './protocol';
 import { OnlineSimulation } from './simulation';
@@ -31,8 +33,83 @@ function incident(infantry = true, generation = 1) {
     }
   };
   tick();
-  return { player, state, body, director, tick, drone: state.drones![2] };
+  return { game, player, state, body, director, tick, drone: state.drones![2] };
 }
+
+it.each([true, false])('covers opposite sides of a casualty without shooting at a guess (infantry %s)', infantry => {
+  const { game, state, director, body, player, tick } = incident(infantry);
+  state.drones = [];
+  Object.assign(player, { x: -55, z: 24 });
+  const south = state.players[1], north = state.players[5]; // include the mortar specialist
+  Object.assign(north, { x: body.x, z: body.z - 16, yaw: Math.PI });
+  body.lives = 0;
+  tick();
+  expect(new Set(state.hunters)).toEqual(new Set([north.id, south.id]));
+  const bots = [north, south].map(p => createDelhiBot(p.id, undefined, director));
+  for (const p of [north, south]) {
+    const order = director.searchOrder(p.id)!;
+    expect(delhiVisible(body, order.watch, state.buildings, [], infantry)).toBe(true);
+    expect(Math.sign(order.watch.z - body.z)).toBe(Math.sign(p.z - body.z));
+  }
+  for (let i = 0; i < 8 * ONLINE_TICK_RATE; i++) {
+    bots.forEach((think, index) => {
+      const action = think(state);
+      expect(action.fire || action.flash || action.smoke).toBeFalsy();
+      game.setInput([north, south][index].id, action);
+    });
+    game.step(dt);
+    director.update(state, dt);
+    expect(north.z).toBeLessThan(body.z - 12);
+    expect(south.z).toBeGreaterThan(body.z + 12);
+  }
+  expect(north.z).toBeLessThan(body.z - 27);
+  expect(south.z).toBeGreaterThan(body.z + 27);
+  expect(Math.cos(north.yaw)).toBeGreaterThan(.9);
+  expect(Math.cos(south.yaw)).toBeLessThan(-.9);
+  // A real player sighting overrides both posts immediately.
+  Object.assign(player, { x: north.x, z: north.z - 12 });
+  tick();
+  expect(state.huntReport).toMatchObject({ x: player.x, z: player.z });
+  expect(director.searchOrder(south.id)).toBeUndefined();
+  expect(director.searchOrder(north.id)).toBeUndefined();
+});
+
+it('finds a distant stationary shooter by sweeping the street, then loses them in cover', () => {
+  const { state, tick, player, body } = incident();
+  const witness = state.players[1];
+  Object.assign(player, { x: body.x, z: -128 });
+  // Keep the rest of the fleet outside the shooter's view until dispatched.
+  state.drones!.forEach((d, i) => Object.assign(d, { x: -80, z: 28 + i * 32, yaw: Math.PI }));
+  body.lives = 0;
+  tick();
+  expect(state.guardSight).toBe(false);
+  expect(state.huntReport).toMatchObject({ x: body.x, z: body.z });
+  expect(witness.z - player.z).toBeGreaterThan(130);
+  for (let i = 0; i < 40 * ONLINE_TICK_RATE && !state.drones!.some(d => d.tracking); i++) tick();
+  expect(state.drones!.some(d => d.mode === 'responding' && d.tracking)).toBe(true);
+  expect(state.huntReport).toMatchObject({ x: player.x, z: -128 });
+  expect(state.hunters).toHaveLength(3);
+  Object.assign(player, DELHI_HIDEOUTS[0].pocket);
+  tick();
+  expect(state.huntReport?.z).toBe(-128);
+  tick(6 * ONLINE_TICK_RATE);
+  expect(state.hunters).toEqual([]);
+});
+
+it('does not stack surplus drones on a narrow hideout exit in later generations', () => {
+  const { state, tick, player, body } = incident(true, 7);
+  const site = DELHI_HIDEOUTS[1];
+  Object.assign(player, DELHI_HIDEOUTS[11].pocket);
+  Object.assign(body, site.pocket, { lives: 0 });
+  const guard = state.players[1];
+  Object.assign(guard, site.peek);
+  guard.yaw = Math.atan2(guard.x - body.x, guard.z - body.z);
+  tick();
+  expect(state.alarm).toBe(10);
+  tick(20 * ONLINE_TICK_RATE);
+  expect(state.drones!.filter(d => d.mode === 'responding')).toHaveLength(2);
+  expect(state.drones!.filter(d => d.mode === 'patrol')).toHaveLength(8);
+});
 
 it.each([true, false])('patrols four sectors indefinitely without an alarm (infantry %s)', infantry => {
   const { state, tick, player } = incident(infantry);
@@ -78,14 +155,24 @@ it('alerts two guards and staggers only the surviving aircraft toward the discov
   }
   expect(state.alarm).toBe(0);
   expect(state.hunters).toEqual([]);
-  const arrived = new Set<number>();
+  const investigator = positions.reduce((a, b) =>
+    Math.hypot(a.x - body.x, a.z - body.z) < Math.hypot(b.x - body.x, b.z - body.z) ? a : b);
+  const swept = new Set<number>();
+  let inspected = false;
   for (let i = 0; i < 30; i++) {
     tick(30);
-    for (const d of state.drones!) {
-      if (Math.hypot(d.x - body.x, d.z - body.z) < 30) arrived.add(d.id);
+    for (const d of responding()) {
+      if (d.id === investigator.id) {
+        if (Math.hypot(d.x - body.x, d.z - body.z) < 24) inspected = true;
+      } else {
+        for (const sign of [-1, 1]) {
+          if (droneSees(state, d, { x: body.x, z: body.z + sign * 90 })) swept.add(sign);
+        }
+      }
     }
   }
-  expect([...arrived].sort()).toEqual([0, 1, 3]);
+  expect(inspected).toBe(true);
+  expect(swept.size).toBe(2);
   expect(state.searchUntil).toBeUndefined();
   expect(state.stealthBonus).toBe(500);
   expect(player.smoke).toBe(3);
@@ -108,14 +195,14 @@ it('redirects an active search after another alarm without flooding the new sect
   expect(state.alarm).toBe(10);
   expect(state.searchUntil).toBe(deadline);
   expect(state.drones!.filter(d => d.mode === 'responding')).toHaveLength(2);
-  const arrivals = new Set<number>();
+  let spread = false;
   for (let i = 0; i < 36; i++) {
     tick(ONLINE_TICK_RATE);
-    for (const d of state.drones!) {
-      if (d.mode === 'responding' && Math.hypot(d.x - second.x, d.z - second.z) < 30) arrivals.add(d.id);
-    }
+    const ranges = state.drones!.filter(d => d.mode === 'responding')
+      .map(d => Math.hypot(d.x - second.x, d.z - second.z));
+    if (ranges.length === 4 && ranges.filter(r => r > 40).length >= 3 && ranges.some(r => r < 24)) spread = true;
   }
-  expect(arrivals.size).toBe(4);
+  expect(spread).toBe(true);
 });
 
 it('sounds on the first clear drone sighting, caps the response and freezes the report behind cover', () => {

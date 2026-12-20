@@ -1,11 +1,12 @@
 import { delhiWalls } from '../game/delhi';
 import { hasHideouts, HIDEOUT_ROOF, hideoutBounds, hideoutSkylights, intactHideouts } from '../game/delhiHideouts';
-import { delhiRoute } from './delhiNavigation';
+import { delhiRoute, type DangerZone } from './delhiNavigation';
+import { planIncident } from './incidentSearch';
 import { segmentObstacleIntersection, type ArenaObstacle, type XzPoint } from '../game/physics';
 import { createPatrols, DRONE_COUNT, droneModel } from './dronePatrol';
 import { escortStation } from './escort';
 import { createSeededRandom, type RandomSource } from '../simulation/random';
-import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
+import type { OnlineSnapshot, PlayerId, SurveillanceDrone } from './protocol';
 
 export { DRONE_COUNT, droneCount, droneModel } from './dronePatrol';
 export const RESPONSE_INTERVAL = 6;
@@ -129,12 +130,13 @@ type Flight = {
   prediction?: XzPoint;
   escortCheck?: number;
   escortYaw?: number;
+  sector?: { near: XzPoint; far: XzPoint };
 };
 
-function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint) {
+function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint, risk?: DangerZone[]) {
   // The quadcopters fit over low roofs. Keep them on the main streets and
   // crossings around tall buildings, even when a report is across the river.
-  return delhiRoute(d, goal, state.buildings).slice(1);
+  return delhiRoute(d, goal, state.buildings, false, risk).slice(1);
 }
 
 function fly(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight, dt: number, look?: XzPoint) {
@@ -201,21 +203,26 @@ export function createSurveillance() {
   const flights: Flight[] = [];
   let shot: (XzPoint & {time: number}) | undefined;
   let incident: XzPoint | undefined;
+  let search: ReturnType<typeof planIncident> | undefined;
   let nextSample = 0;
   let lastLock = -Infinity;
 
   function respond(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight) {
     d.mode = 'responding';
     delete plan.dispatchAt;
-    plan.path = route(state, d, incident!);
-    plan.target = incident;
+    plan.target = plan.sector?.near ?? incident!;
+    plan.path = route(state, d, plan.target, plan.sector ? search?.risk : undefined);
   }
 
   return {
+    searchOrder(id: PlayerId) {
+      return search?.orders.get(id);
+    },
     reset(state: OnlineSnapshot) {
       for (const id of currentVisits) visits.set(id, (visits.get(id) ?? 0) + 1);
       currentVisits.clear();
       shot = incident = undefined;
+      search = undefined;
       lastLock = -Infinity;
       nextSample = 0;
       flights.length = 0;
@@ -234,27 +241,63 @@ export function createSurveillance() {
     hear(point: XzPoint, time: number) {
       shot = { x: point.x, z: point.z, time };
     },
-    report(state: OnlineSnapshot, point: XzPoint) {
+    report(state: OnlineSnapshot, point: XzPoint, casualty?: { danger: readonly DangerZone[] }) {
       // Guards can investigate a body even if the entire air wing is down.
       // An actual sighting always takes priority over a casualty report.
       if (!state.searchUntil && !state.hunters?.length) {
         state.alarmFlashUsed = state.projectiles.some(p => p.owner !== 'p1' && p.kind === 'flash');
       }
+      if (casualty && state.time - lastLock < LOST_SECONDS) return;
+      search = casualty ? planIncident(state, point, casualty.danger) : undefined;
       if (state.time - lastLock >= LOST_SECONDS) {
         state.huntReport = { x: point.x, z: point.z, time: state.time };
-        dispatch(state, point, 2);
+        if (search) {
+          state.hunters = [...search.orders.keys()];
+          state.squadHunter = state.hunters[0];
+        } else dispatch(state, point, 2);
       }
       if (!state.drones?.length) return;
       incident = { x: point.x, z: point.z };
+      const available = state.drones.filter(d => !d.escort).sort((a, b) =>
+        Number(b.mode === 'responding') - Number(a.mode === 'responding') || distance(a, point) - distance(b, point));
+      for (const d of available) delete flights[d.id].sector;
+      if (search) {
+        // One investigator only. Match remaining flights to the longest
+        // exposed streets, with the nearest aircraft taking each sector.
+        const wing = available.splice(1);
+        for (const lane of search.sectors) {
+          if (!wing.length) break;
+          wing.sort((a, b) => Number(b.mode === 'responding') - Number(a.mode === 'responding')
+            || distance(a, lane.near) - distance(b, lane.near));
+          const scout = wing.shift()!;
+          flights[scout.id].sector = lane;
+          available.push(scout);
+        }
+        // No second rush down a dead end. Surplus aircraft keep their patrols.
+        for (const extra of wing) {
+          const plan = flights[extra.id];
+          delete plan.dispatchAt;
+          if (extra.mode === 'responding') {
+            extra.mode = 'returning';
+            plan.path = plan.patrol.returnPath(extra);
+          }
+        }
+      }
       if (state.searchUntil) {
         // Redirect an ongoing search without extending it or dispatching the
         // remaining patrols early. A confirmed sighting still takes priority.
-        for (const d of state.drones) {
-          if (d.mode === 'responding' && !d.tracking) respond(state, d, flights[d.id]);
+        let due = state.time;
+        for (const d of available) {
+          const plan = flights[d.id];
+          if (d.mode === 'responding') {
+            if (!d.tracking) respond(state, d, plan);
+          } else {
+            due = Math.max(due + RESPONSE_INTERVAL, plan.dispatchAt ?? 0);
+            plan.dispatchAt = due;
+          }
         }
         return;
       }
-      const available = state.drones.filter(d => !d.escort).sort((a, b) => distance(a, point) - distance(b, point));
       if (!available.length) return;
       state.searchUntil = state.time + SEARCH_SECONDS + RESPONSE_INTERVAL * (available.length - 1);
       available.forEach((d, i) => {
@@ -308,7 +351,16 @@ export function createSurveillance() {
             plan.path = route(state, d, target);
             plan.target = target;
           }
-          if (!plan.path.length && !focus) {
+          if (plan.sector && !focus) {
+            // Sweep out and back along the lane, looking down the street
+            // rather than staring back at the original incident.
+            const { near, far } = plan.sector;
+            if (!plan.path.length) {
+              plan.target = plan.target === far ? near : far;
+              plan.path = route(state, d, plan.target, search?.risk);
+            }
+            if (plan.path.length <= 1) focus = plan.target;
+          } else if (!plan.path.length && !focus) {
             // Circle the incident via distinct adjacent streets. Later rounds
             // also inspect entrances used in earlier generations.
             const favourite = generation >= 7 && hasHideouts(state) && plan.target === incident
@@ -319,7 +371,7 @@ export function createSurveillance() {
             plan.path = route(state, d, aim);
             plan.target = aim;
           }
-          if (!focus && distance(d, incident!) < 46) focus = incident;
+          if (!plan.sector && !focus && distance(d, incident!) < 46) focus = incident;
         } else if (!plan.path.length) {
           d.mode = 'patrol';
           plan.path = plan.patrol.next(d);
@@ -328,6 +380,7 @@ export function createSurveillance() {
       }
 
       if (spotted) {
+        search?.orders.clear();
         if (!state.hunters?.length && !state.searchUntil && !state.alarm) {
           state.alarmFlashUsed = state.projectiles.some(p => p.owner !== 'p1' && p.kind === 'flash');
         }
@@ -342,7 +395,10 @@ export function createSurveillance() {
         if (hasContact || (state.alarm && state.huntReport.time > lastLock)) {
           state.hunters = state.hunters?.filter(id => state.players.some(p => p.id === id && p.lives));
           state.squadHunter = state.hunters?.[0];
-        } else standDown(state);
+        } else {
+          search?.orders.clear();
+          standDown(state);
+        }
       }
       if (state.searchUntil && (state.searchUntil <= time + 1e-7 || !drones.length)) {
         if (drones.length && time - lastLock >= LOST_SECONDS && player.lives > 0) {
@@ -352,11 +408,17 @@ export function createSurveillance() {
         }
         delete state.searchUntil;
         incident = undefined;
+        // Ground orders expire with the alarm, even if the last aircraft
+        // is shot down first. Never turn a body back into a firing fix.
         for (const d of drones) {
-          if (d.escort) continue;
+          if (d.escort || d.mode !== 'responding') {
+            delete flights[d.id].dispatchAt;
+            continue;
+          }
           const plan = flights[d.id];
           delete plan.dispatchAt;
           delete plan.target;
+          delete plan.sector;
           plan.path = plan.patrol.returnPath(d);
           d.mode = 'returning';
         }

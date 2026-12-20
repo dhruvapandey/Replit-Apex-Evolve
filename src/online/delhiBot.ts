@@ -7,6 +7,7 @@ import { delhiRoute, delhiVisible } from './delhiNavigation';
 import { duelCover, duelUtility, screenStep } from './duelTactics';
 import { createDuelDefense } from './eliteDuel';
 import { eyeHeight, INFANTRY, usableWeapon } from './infantry';
+import type { SearchOrder } from './incidentSearch';
 import { disorientedRun } from './infantryDisorientation';
 import { ambushPost, casualtyWatch } from './infantryTactics';
 import { canSquadFlash } from './squadFlash';
@@ -78,6 +79,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
   let route: XzPoint[] = [];
   let knifePost: XzPoint | undefined;
   let checkedSector: XzPoint | undefined;
+  let assigned: SearchOrder | undefined;
   let crossing: XzPoint | undefined;
   let seed = 0;
   let post: ReturnType<typeof ambushPost>;
@@ -165,6 +167,13 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     const hideouts = hasHideouts(state);
     const responders = operation ? state.hunters : undefined;
     const report = responders?.includes(id) ? state.huntReport : undefined;
+    const order = report && director?.searchOrder(id);
+    if (assigned !== order) {
+      assigned = order;
+      checkedSector = undefined;
+      route = [];
+      nextRoute = 0;
+    }
     const noise = operation ? director?.heard(id, time) : undefined;
     defense?.update(self, state, report ?? noise);
     if (defense) home = defense.home;
@@ -194,11 +203,12 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     const sweep = operation ? undefined : state.radar;
     if (!sweep) scan = undefined;
     else if (sweep.time !== scan?.time) scan = { ...sweep[rival], time: sweep.time };
-    let fix = report ?? scan;
+    // An assigned search lane is a navigation order, never a shooting fix.
+    let fix = order ? undefined : report ?? scan;
     if (lastSeen && (!fix || lastSeen.time > fix.time) && (!operation || time - lastSeen.time < 5)) fix = lastSeen;
     if (noise && (!fix || noise.time >= fix.time)) fix = noise;
     const contact = visible ? { x: target.x, z: target.z, time } : fix;
-    if (watch?.(self, state, input, contact, visible, dt)) {
+    if ((!order || contact) && watch?.(self, state, input, contact, visible, dt)) {
       burst = 0;
       nextRoute = 0;
       if (input.flash) {
@@ -217,11 +227,11 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
       }
       if (visible) lastSeen = contact;
       const anchor = knifePost;
-      const goal = contact && (!guard || distance(contact, anchor) <= 10) ? contact : anchor;
+      const goal = contact && (!guard || distance(contact, anchor) <= 10) ? contact : order?.post ?? anchor;
       // Leave room for vertical separation from a crouching target.
       const strike = visible && distance(self, target) <= INFANTRY.knife.range - 0.4;
       if (!strike && time >= nextRoute) {
-        route = delhiRoute(self, goal, state.buildings, hideouts, danger).slice(1);
+        route = delhiRoute(self, goal, state.buildings, hideouts, order?.danger ?? danger).slice(1);
         // A nearby radar dot can require a long detour around a city block.
         if (guard && goal !== anchor && route.some(step => distance(step, anchor) > 12)) {
           route = delhiRoute(self, anchor, state.buildings, hideouts).slice(1);
@@ -236,7 +246,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
         input.moveZ = (step.z - self.z) * scale;
         input.sprint = true;
       }
-      const aim = visible ? target : route[0] ?? contact;
+      const aim = visible ? target : route[0] ?? contact ?? order?.watch;
       if (aim) {
         const bearing = Math.atan2(self.x - aim.x, self.z - aim.z);
         const error = turn(input, self.yaw, bearing, 4.5 * dt * power);
@@ -318,6 +328,19 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     if (inDuelCover) {
       lookAt = contact;
       nextRoute = 0;
+    } else if (order && !contact) {
+      if (time >= nextRoute) {
+        route = delhiRoute(self, order.post, state.buildings, hideouts, order.danger).slice(1);
+        nextRoute = time + 1;
+      }
+      while (route.length && distance(self, route[0]) < .25) route.shift();
+      const step = route[0];
+      if (step && distance(self, order.post) > .8) {
+        const scale = pace / distance(self, step);
+        input.moveX = (step.x - self.x) * scale;
+        input.moveZ = (step.z - self.z) * scale;
+      }
+      lookAt = route.length > 1 ? step : order.watch;
     } else if ((!visible && !guard) || closing) {
       const destination = closing ? target : fix;
       if (!destination) return input;

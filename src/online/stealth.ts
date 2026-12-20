@@ -120,6 +120,7 @@ export function createStealthDirector() {
   let inContact = false;
   return {
     get danger(): readonly DangerZone[] { return danger; },
+    searchOrder: surveillance.searchOrder,
     heard(id: PlayerId, time: number) {
       const point = heard.get(id);
       return point && time - point.time <= 4 ? point : undefined;
@@ -216,7 +217,7 @@ export function createStealthDirector() {
           // Reports during a lockdown count as seen, but never prolong or queue another alarm.
           if (!wasAlerted && !state.alarm) {
             state.alarm = ALARM_SECONDS;
-            surveillance.report(state, p);
+            surveillance.report(state, p, { danger });
           }
         }
       }

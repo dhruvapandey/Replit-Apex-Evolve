@@ -71,17 +71,18 @@ Infantry bursts tighten, and tanks gain faster shells and mortar reloads.
 
 Fallen opponents stay until the next round. On foot use **G** near a body
 to carry it, then **G** again to drop it behind cover. When a patrol spots a
-casualty, a 10-second alarm calls one surveillance drone to search the area for
-30 seconds. New reports don't extend either timer. Watch the beam on the street
-and map. Break sight with buildings, intact hideouts or smoke before the two-second
-meter fills. A lock sends up to three hunters. Break sight for six seconds and
-they abandon the last reported position. Finish the search undetected or after
+casualty, a 10-second alarm sends up to two guards to watch different approaches.
+One drone inspects the scene. Others sweep streets with a clear view of it,
+joining six seconds apart. Spare drones stay on patrol. The body alone doesn't
+reveal your position. If a guard or drone spots you, up to three hunters
+receive your last known position. Break sight for six seconds to shake them.
+Finish the search undetected or after
 shaking pursuit for 500 points and one smoke.
 
 Five rifle hits, eight pistol hits or a direct rocket or tank shell down the
-drone and prevent replacement for 60 seconds. From generation 3 it flies faster
-and scans wider; from 5 it investigates loud gunshots; from 7 it checks familiar
-hideouts; from 9 it anticipates movement after a confirmed sighting.
+drone for the rest of the round. In later generations drones fly faster
+and scan wider. From generation 5 they investigate loud gunshots; from 7 they
+check familiar hideouts; from 9 they anticipate movement after a confirmed sighting.
 
 The squad shares one flash per search. A flash blinds you for 1.5 seconds or
 0.3 seconds if you turn away. You can still fire, and have eight seconds of
