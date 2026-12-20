@@ -3,9 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ArmorBatch } from './armorGeometry';
 
 export type Point = [number, number, number];
-// Millimetres, hem to collar. The last two fields let a fold gather more
-// tightly in the shade, or cross the garment at a slant.
-type Section = [y: number, width: number, depth: number, z?: number, shade?: number, slope?: number];
+// Front pull shapes a ridge in the centre of the cloth, fading to the sides.
+type Section = [y: number, width: number, depth: number, z?: number, shade?: number, slope?: number, pull?: number];
 export const CAMO = 0xffffff;
 
 /** Smooth cross sections for fabric, sharing a draw with the hard fittings.
@@ -20,12 +19,14 @@ export class Uniform extends ArmorBatch {
     const point = new THREE.Vector3();
     const tint = new THREE.Color();
     for (let j = 0; j < rows.length; j++) {
-      const [y, w, d, z = 0, shade = 1, slope = 0] = rows[j];
+      const [y, w, d, z = 0, shade = 1, slope = 0, pull = 0] = rows[j];
       tint.setHex(color).multiplyScalar(shade);
       for (let i = 0; i <= sides; i++) {
         const t = i / sides, a = t * Math.PI * 2;
         const x = w * Math.sin(a) / 2;
-        point.set(x, y + x * slope, z - d * Math.cos(a) / 2);
+        const front = Math.cos(a);
+        const ridge = pull && front > 0 ? pull * front ** 18 : 0;
+        point.set(x, y + x * slope, z - d * front / 2 - ridge);
         if (rotation) point.applyEuler(rotation);
         point.add(center);
         positions.push(point.x, point.y, point.z);

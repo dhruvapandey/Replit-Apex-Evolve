@@ -2,6 +2,7 @@ import type { ArenaId } from '../game/arenas';
 import type { BuildingBreach } from '../game/breaching';
 import type { XzPoint } from '../game/physics';
 import type { DELHI_SQUAD } from './squadRoles';
+import type { StreetCar } from './trafficPhysics';
 
 export const ONLINE_PROTOCOL_VERSION = 1;
 export const ONLINE_TICK_RATE = 30;
@@ -22,11 +23,13 @@ export const DELHI_SWEEP_SECONDS = 4;
 
 // The extra seats are local AI only. Online rooms still admit two players.
 export const SQUAD_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'] as const;
-export type PlayerId = typeof SQUAD_IDS[number];
+export type PlayerId = `p${number}`;
 export type Firearm = 'rifle' | 'pistol';
-export type InfantryWeapon = Firearm | 'knife';
+export type InfantryWeapon = Firearm | 'knife' | 'bazooka';
 export type OnlineWeapon = 'cannon' | 'mortar' | InfantryWeapon;
 export type InfantryState = {
+  rockets?: number;
+  suppressed?: boolean;
   rifle: number;
   pistol: number;
   rifleReserve: number;
@@ -47,6 +50,8 @@ export type OnlineInput = {
   sprint?: boolean;
   reload?: boolean;
   jump?: boolean;
+  suppress?: boolean;
+  carry?: boolean;
   crouch?: boolean;
   ads?: boolean;
   yaw: number;
@@ -66,6 +71,8 @@ export type OnlinePlayer = Point3 & {
   pitch: number;
   bodyYaw: number;
   lives: number;
+  maxLives?: number;
+  boost?: number;
   connected: boolean;
   ready: boolean;
   infantry?: InfantryState;
@@ -86,7 +93,7 @@ export type OnlinePlayer = Point3 & {
 export type OnlineProjectile = Point3 & {
   id: number;
   owner: PlayerId;
-  kind: 'cannon' | 'mortar' | 'smoke' | 'flash';
+  kind: 'cannon' | 'mortar' | 'smoke' | 'flash' | 'bazooka';
   vx: number;
   vy: number;
   vz: number;
@@ -110,6 +117,7 @@ export type OnlineEvent = Point3 & {
   weapon?: OnlineProjectile['kind'] | InfantryWeapon;
   end?: Point3;
   headshot?: boolean;
+  suppressed?: boolean;
   /** Living rivals caught at detonation. Never send their positions as hit feedback. */
   affected?: number;
 };
@@ -119,6 +127,11 @@ export type OnlineSnapshot = {
   code: string;
   arenaId: ArenaId;
   squad?: boolean;
+  operation?: boolean;
+  hunters?: PlayerId[];
+  alarm?: number;
+  carrying?: PlayerId;
+  cars?: StreetCar[];
   /** Present only in a local duel. Human rooms never receive an AI role. */
   duelRole?: typeof DELHI_SQUAD[number]['role'];
   nextRival?: string;

@@ -2,18 +2,18 @@ import { hasKnife, INFANTRY, isInfantryWeapon, usableWeapon } from './infantry';
 import type { CameraMode } from './OnlineCanvas';
 import type { Firearm, InfantryState, OnlinePlayer } from './protocol';
 
-type StatusProps = { label: string; value?: number; health: boolean; rival?: boolean };
+type StatusProps = { label: string; value?: number; health: boolean; rival?: boolean; max?: number };
 
 /** A solid bar represents health; five separate pips are lives or surviving squad members. */
-export function PlayerStatus({ label, value, health, rival }: StatusProps) {
+export function PlayerStatus({ label, value, health, rival, max = health ? 100 : 5 }: StatusProps) {
   return <div className={rival ? 'online-player-hud rival' : 'online-player-hud'}>
     <small>{label}</small>
-    <strong>{value ?? '—'}{health ? <em> HP</em> : <span> / 5</span>}</strong>
+    <strong>{value ?? '—'}{health ? <em> HP</em> : <span> / {max}</span>}</strong>
     {health ? <div className="infantry-health" role="meter" aria-label={label + ' health'}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={value ?? 0}>
-      <i style={{ transform: `scaleX(${(value ?? 0) / 100})` }}/>
+      aria-valuemin={0} aria-valuemax={max} aria-valuenow={value ?? 0}>
+      <i style={{ transform: `scaleX(${(value ?? 0) / max})` }}/>
     </div> : <div className="online-life-pips">
-      {Array.from({ length: 5 }, (_, index) => <i key={index} className={index < (value ?? 0) ? 'alive' : ''} />)}
+      {Array.from({ length: max }, (_, index) => <i key={index} className={index < (value ?? 0) ? 'alive' : ''} />)}
     </div>}
   </div>;
 }
@@ -48,7 +48,10 @@ export function InfantryLoadout({ player, camera }: { player: OnlinePlayer; came
   const rifle = usableWeapon(kit, 'rifle') === 'rifle';
   const pistol = usableWeapon(kit, 'pistol') === 'pistol';
   return <aside className="online-loadout infantry-loadout" aria-label="Infantry loadout">
-    {weapon === 'knife' ? <>
+    {weapon === 'bazooka' ? <>
+      <div className="infantry-weapon"><b>BAZOOKA</b><strong>{kit.rockets}</strong></div>
+      <small>HIT A HIDEOUT TO DEMOLISH IT</small>
+    </> : weapon === 'knife' ? <>
       <div className="infantry-weapon"><b>KNIFE</b><em>MELEE · {INFANTRY.knife.range} M</em></div>
       {!rifle && !pistol && <small>OUT OF AMMO</small>}
     </> : <Magazine kit={kit} weapon={weapon} />}
@@ -56,7 +59,9 @@ export function InfantryLoadout({ player, camera }: { player: OnlinePlayer; came
       <span aria-current={weapon === 'rifle'} className={!rifle ? 'spent' : undefined}>1 AK-47</span>
       <span aria-current={weapon === 'pistol'} className={!pistol ? 'spent' : undefined}>2 P9</span>
       {hasKnife(kit) && <span aria-current={weapon === 'knife'}>3 KNIFE</span>}
+      {kit.rockets !== undefined && <span aria-current={weapon === 'bazooka'} className={!kit.rockets ? 'spent' : undefined}>4 RPG ×{kit.rockets}</span>}
     </div>
+    {weapon === 'rifle' && kit.suppressed !== undefined && <span>B · SUPPRESSOR {kit.suppressed ? 'ON' : 'OFF'}</span>}
     <span>{camera === 'CHASE' ? 'THIRD' : 'FIRST'} PERSON{kit.crouch && ' · CROUCHED'}</span>
     <span>C SMOKE {player.smoke} · F FLASH {player.flash}</span>
   </aside>;

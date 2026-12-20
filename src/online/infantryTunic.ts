@@ -4,13 +4,13 @@ import { KURTA } from './infantryKit';
 
 // Two cloth panels wrap the legs and open at the side seams. Deform only
 // this small grid, then stream it into the torso's existing draw call.
-export function tailorTunic(body: THREE.Mesh) {
+export function tailorTunic(body: THREE.Mesh, shirt = KURTA) {
   const columns = 17;
   const rows = [0, 0.095, 0.19, 0.29, 0.45, 0.72, 0.958, 0.978, 1];
   const width = [181, 195, 213, 229, 229, 235, 245, 245, 242];
   const shades = [0.44, 0.94, 0.71, 0.99, 0.89, 1, 0.78, 1.05, 0.53];
   const surface = new THREE.BufferGeometry();
-  const rgb = new THREE.Color(KURTA);
+  const rgb = new THREE.Color(shirt);
   const color: number[] = [], uv: number[] = [], index: number[] = [];
   const grid: {face: number; t: number; u: number; fold: number; width: number}[] = [];
   for (const face of [-1, 1]) {

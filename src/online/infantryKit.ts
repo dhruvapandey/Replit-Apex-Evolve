@@ -6,6 +6,12 @@ export const SIDES = [-1, 1];
 export const BLACK = 0x191c1c, DARK = 0x343733, EDGE = 0x63645c;
 export const WEB = 0x776d50, SAND = 0xad9d79, STRAP = 0x514c39;
 export const KURTA = 0xb2966f, SCARF = 0xa03723, TROUSERS = 0x82725b;
+// Keep a common red armband and scarf but give the eight specialists
+// recognisable, related field colours without creating a material per piece.
+export const FIELD_DYES = [
+  [KURTA, TROUSERS], [0x626453, 0x56513e], [0xb9ac92, 0x776952], [0x756557, 0x4e473e],
+  [0x766f5a, 0x574d3e], [0x514e48, 0x474740], [0x84766a, 0x504941], [0x8a855f, 0x5c5a45],
+];
 const ORIGIN: Point = [0, 0, 0];
 
 export function head(friendly: boolean) {
@@ -59,9 +65,9 @@ export function head(friendly: boolean) {
   return b;
 }
 
-export function torso(friendly: boolean) {
+export function torso(friendly: boolean, shirt = KURTA, radio = false) {
   const b = new Uniform();
-  const fabric = friendly ? CAMO : KURTA;
+  const fabric = friendly ? CAMO : shirt;
   if (friendly) b.sew(CAMO, ORIGIN, [
     [-93, 207, 155, 23, 0.47], [-60, 346, 224, 19], [14, 377, 249, 9],
     [71, 359, 238],
@@ -101,7 +107,7 @@ export function torso(friendly: boolean) {
       }
     }
     b.box(BLACK, [0, 404, -150], [78, 188, 17]);
-    b.box(KURTA, [0, 411, -158], [63, 178, 9]);
+    b.box(shirt, [0, 411, -158], [63, 178, 9]);
     for (const y of [358, 415, 472]) b.drum(STRAP, [0, y, -165], 6, 5, 'z', 6);
     for (const s of SIDES) {
       b.box(BLACK, [s * 26, 367, s * 131], [64, 503, 28], [0, 0, s * 0.63], 12);
@@ -110,6 +116,18 @@ export function torso(friendly: boolean) {
     }
     b.box(STRAP, [137, 119, 99], [216, 180, 128], [0.11, 0.56, -0.22], 36);
     b.box(WEB, [152, 147, 143], [218, 90, 57], [0.11, 0.56, -0.22], 16);
+    // Webbing down the back and an offset field radio on some specialists.
+    for (const y of [210, 255, 300, 345]) {
+      b.box(STRAP, [0, y, 147], [159, 24, 11]);
+      for (const s of SIDES) b.box(STRAP, [s * 128, y, 116], [96, 24, 12], [0, s * 0.52, 0]);
+    }
+    if (radio) {
+      b.box(DARK, [-129, 322, 151], [79, 203, 72], [0.04, -0.46, 0.09], 10);
+      b.box(STRAP, [-121, 267, 168], [97, 136, 89], [0.04, -0.46, 0.09], 14);
+      b.rail(BLACK, [-153, 400, 150], [-212, 711, 137], 5);
+      b.rail(BLACK, [-120, 415, 160], [-89, 569, 114], 6);
+      b.rail(BLACK, [-89, 569, 114], [-117, 601, -16], 6);
+    }
     b.sew(0x74362a, [0, 0, -28], [
       [511, 269, 279, -23, 0.45, -0.25], [538, 320, 323, -17, 0.81, -0.2],
       [561, 299, 325, -12, 0.5, -0.12], [584, 326, 329, -6, 1.2, -0.09],
@@ -131,6 +149,12 @@ export function torso(friendly: boolean) {
     b.box(friendly ? WEB : DARK, [x, 239, -173], [89, 147, 86], undefined, 14);
     b.box(friendly ? SAND : STRAP, [x, 264, -217], [67, 62, 10]);
     b.box(BLACK, [x, 243, -223], [29, 16, 8]);
+    if (!friendly) {
+      b.box(0x665b49, [x, 209, -217], [28, 69, 7]);
+      b.box(DARK, [x, 206, -222], [14, 51, 4]);
+      b.box(0x6e664f, [x, 284, -221], [50, 5, 4]);
+      b.box(0x685f4c, [x, 318, -201], [82, 21, 8]);
+    }
   }
   return b;
 }

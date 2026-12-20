@@ -7,9 +7,9 @@ const LENGTH = 439, SOLE = 102;
 
 /** Hip, knee and ankle move independently. An outward cant gives each knee
  * a sagittal plane of its own, including when the rear foot folds underneath. */
-export function leg(hips: THREE.Group, cloth: THREE.Material, side: number, friendly: boolean) {
+export function leg(hips: THREE.Group, cloth: THREE.Material, side: number, friendly: boolean, trousers = TROUSERS) {
   const thigh = new Uniform(), calf = new Uniform(), boot = new Uniform();
-  const pants = friendly ? CAMO : TROUSERS;
+  const pants = friendly ? CAMO : trousers;
   const leather = friendly ? 0x6c5940 : DARK;
   // Loose trousers gather at the knee and ankle. Offset the extra volume
   // outwards and mirror each fold so the legs stay distinct in motion.
@@ -54,6 +54,12 @@ export function leg(hips: THREE.Group, cloth: THREE.Material, side: number, frie
     ], undefined, 8);
     calf.box(0x777153, [0, -10, -98], [108, 110, 42], undefined, 19);
     calf.box(STRAP, [0, -11, -119], [74, 27, 8], undefined, 4);
+  } else {
+    calf.sew(STRAP, [0, 0, 0], [[-134, 216, 234, 16], [-105, 209, 225, 14]]);
+    calf.sew(DARK, [0, 0, -85], [
+      [-111, 67, 51, 7], [-79, 108, 83], [-10, 124, 94], [43, 83, 66, 7],
+    ], undefined, 8);
+    for (const y of [-58, -24]) calf.box(BLACK, [0, y, -126], [72, 9, 12]);
   }
   boot.sew(leather, [0, 0, 0], [
     [-81, 142, 288, -59], [-58, 143, 287, -58], [-27, 138, 270, -57],
@@ -63,7 +69,8 @@ export function leg(hips: THREE.Group, cloth: THREE.Material, side: number, frie
   boot.sew(BLACK, [0, 0, 0], [[-SOLE, 145, 289, -59], [-81, 152, 303, -60], [-69, 144, 291, -59]]);
   boot.sew(DARK, [0, 0, 0], [[64, 130, 149], [87, 139, 152]]);
   for (let i = 0; i < 4; i++) {
-    boot.rail(BLACK, [-37, i * 18 - 8, -120 + i * 12], [37, i * 18, -117 + i * 12], 6);
+    boot.rail(BLACK, [-37, i * 18 - 8, -120 + i * 12], [37, i * 18, -117 + i * 12], 4);
+    boot.rail(BLACK, [37, i * 18 - 8, -120 + i * 12], [-37, i * 18, -117 + i * 12], 4);
   }
 
   const [upper, lower, shoe] = [thigh, calf, boot].map(batch => {

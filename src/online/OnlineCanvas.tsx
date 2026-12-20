@@ -16,6 +16,7 @@ import {
   type OnlineInput, type OnlinePlayer, type OnlineSnapshot, type OnlineWeapon, type PlayerId,
 } from './protocol';
 import { predictOnlineMovement } from './simulation';
+import { reachableBody } from './operation';
 import { onlineAimAppearance } from './aimAppearance';
 import { createArmor } from './armor';
 import { cycleWeapon, eyeHeight, INFANTRY, isInfantryWeapon, usableWeapon } from './infantry';
@@ -56,8 +57,9 @@ const actions: Partial<Record<string, TouchAction>> = {
 };
 const footActions: Partial<Record<string, TouchAction>> = {
   ...actions, KeyR: 'reload', Space: 'jump', Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife',
+  Digit4: 'bazooka', KeyG: 'carry', KeyB: 'suppress',
 };
-const footKeys = new Set([...gameKeys, 'Space', 'ControlLeft', 'ControlRight', 'Digit1', 'Digit2', 'Digit3', 'KeyE', 'KeyX']);
+const footKeys = new Set([...gameKeys, 'Space', 'ControlLeft', 'ControlRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyB', 'KeyG', 'KeyE', 'KeyX']);
 
 export function OnlineCanvas(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -141,15 +143,16 @@ export function OnlineCanvas(props: Props) {
     observer.observe(host);
     resize();
 
-    const ids = callbacks.current.snapshot.squad ? SQUAD_IDS : SQUAD_IDS.slice(0, 2);
+    const ids = callbacks.current.snapshot.squad ? callbacks.current.snapshot.players.map(p => p.id) : SQUAD_IDS.slice(0, 2);
     const foot = infantry ? createInfantryView(scene, host, playerId, ids, callbacks.current.solo) : null;
-    const models = new Map(ids.map(id => {
+    function addModel(id: PlayerId) {
       const tank = foot ? null : createArmor(id === playerId, callbacks.current.snapshot.squad ? id : undefined);
       const group = tank?.group ?? foot!.group(id);
       group.visible = false;
       if (tank) scene.add(group);
-      return [id, { group, tank }];
-    }));
+      return { group, tank };
+    }
+    const models = new Map(ids.map(id => [id, addModel(id)]));
     const localModel = models.get(playerId)!;
     const visibleRivals: THREE.Vector3[] = [];
     // Warm bounce off the road keeps the hull readable in deep street shadows.
@@ -171,6 +174,7 @@ export function OnlineCanvas(props: Props) {
       local: new THREE.MeshBasicMaterial({ color: 0xffe3a1 }),
       opponent: new THREE.MeshBasicMaterial({ color: 0xff9459 }),
       mortar: new THREE.MeshBasicMaterial({ color: 0xffcb69 }),
+      bazooka: new THREE.MeshBasicMaterial({ color: 0xff9332 }),
       smoke: new THREE.MeshBasicMaterial({ color: 0xb9c9c6 }),
       flash: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     };
@@ -527,6 +531,7 @@ export function OnlineCanvas(props: Props) {
       // Only the movement frame enters the prediction/replay queue. Latch
       // jumps there for one frame so local and server vertical velocity agree.
       if (action === 'jump') jump = true;
+      if (action === 'carry' || action === 'suppress') sendInput({ ...makeInput(), [action]: true });
       if (action === 'reload' && weapon !== 'knife') sendInput({ ...makeInput(), reload: true });
       if (action === 'center') {
         pointer.set(0, 0);
@@ -702,6 +707,7 @@ export function OnlineCanvas(props: Props) {
             // Only reconcile depletion. A late snapshot must not undo a manual swap.
             const next = usableWeapon(self.infantry, weapon);
             if (next !== weapon) {
+              if (weapon === 'bazooka') fire = false;
               weapon = next;
               updateAimAppearance();
               callbacks.current.onWeaponChange?.(weapon);
@@ -710,7 +716,7 @@ export function OnlineCanvas(props: Props) {
           if (predicted) previousPosition.set(predicted.x, predicted.y, predicted.z).add(correction);
           predicted = { ...self };
           if (snapshot.phase === 'playing') pending.forEach((entry) => {
-            predicted = predictOnlineMovement(predicted!, entry.input, snapshot.buildings, arenaId, entry.dt, hideouts);
+            predicted = predictOnlineMovement(predicted!, entry.input, snapshot.buildings, arenaId, entry.dt, hideouts, snapshot.cars);
           });
           if (!reset && predicted && snapshot.phase === 'playing') {
             correction.copy(previousPosition).sub(new THREE.Vector3(predicted.x, predicted.y, predicted.z));
@@ -761,7 +767,7 @@ export function OnlineCanvas(props: Props) {
       const frameInput = predicted && engaged && snapshot.phase === 'playing' ? makeInput(false) : null;
       if (frameInput && predicted) {
         if (city) combatAudio?.drive(frameInput.moveX || frameInput.moveZ ? (frameInput.sprint ? 1 : 0.68) : 0);
-        predicted = predictOnlineMovement(predicted, frameInput, snapshot.buildings, arenaId, dt, hideouts);
+        predicted = predictOnlineMovement(predicted, frameInput, snapshot.buildings, arenaId, dt, hideouts, snapshot.cars);
       }
       correction.multiplyScalar(Math.exp(-14 * dt));
       if (predicted && correction.lengthSq() > 0.00001) {
@@ -779,7 +785,9 @@ export function OnlineCanvas(props: Props) {
       visibleRivals.length = 0;
       models.forEach(model => { model.group.visible = false; });
       const smoothing = 1 - Math.exp(-(infantry ? 36 : 15) * dt);
+      foot?.sync(snapshot);
       snapshot.players.forEach((player) => {
+        if (!models.has(player.id)) models.set(player.id, addModel(player.id));
         const { group, tank } = models.get(player.id)!;
         const local = player.id === playerId;
         if (!local && foot && hideouts && player.lives <= 0) {
@@ -793,7 +801,8 @@ export function OnlineCanvas(props: Props) {
         else group.position.lerp(target, smoothing);
         const bodyYaw = foot ? local ? yaw : model.yaw : model.bodyYaw;
         group.rotation.y += angleDelta(group.rotation.y, bodyYaw) * (local ? 1 : smoothing);
-        group.visible = player.lives > 0 && (!local || mode !== 'COCKPIT');
+        const wreck = !!tank && !local && !!snapshot.operation && player.lives === 0;
+        group.visible = wreck || (player.lives > 0 && (!local || mode !== 'COCKPIT'));
         if (!tank) {
           if (!local && group.visible && player.blind > 0) {
             effects3D?.dazzle(group.position, player.blind, !!player.infantry?.crouch);
@@ -804,11 +813,11 @@ export function OnlineCanvas(props: Props) {
         }
         if (!local) {
           tank.turret.rotation.y = angleDelta(tank.group.rotation.y, player.yaw);
-          tank.gunPitch.rotation.x = player.pitch;
+          tank.gunPitch.rotation.x = wreck ? -0.24 : player.pitch;
         }
-        if (!local && tank.group.visible) visibleRivals.push(tank.group.position);
-        tank.glow.emissiveIntensity = player.invulnerable > 0 ? 1.5 + Math.sin(now * 0.015) * 1 : 1.7;
-        tank.bodyMaterial.color.setScalar(player.lives <= 2 ? 0.87 : 1.15);
+        if (!local && !wreck && tank.group.visible) visibleRivals.push(tank.group.position);
+        tank.glow.emissiveIntensity = wreck ? 0 : player.invulnerable > 0 ? 1.5 + Math.sin(now * 0.015) * 1 : 1.7;
+        tank.bodyMaterial.color.setScalar(wreck ? 0.085 : player.lives <= 2 ? 0.87 : 1.15);
         tank.update(0, dt);
       });
       const selfTank = localModel.group;
@@ -971,6 +980,9 @@ export function OnlineCanvas(props: Props) {
 
   const playing = props.snapshot.phase === 'playing';
   const self = props.snapshot.players.find((player) => player.id === playerId);
+  const carryAction = playing && captured && self && infantry && props.snapshot.operation
+    ? props.snapshot.carrying ? 'Drop body' : reachableBody(props.snapshot, self) ? 'Carry body' : null
+    : null;
   const smokeSeconds = self?.smoked ? Math.max(self.smoked, ...props.snapshot.smokes
     .filter((cloud) => Math.hypot(self.x - cloud.x, self.z - cloud.z) <= cloud.radius)
     .map((cloud) => cloud.life)) : 0;
@@ -1004,6 +1016,12 @@ export function OnlineCanvas(props: Props) {
         <span className="infantry-brackets" /><b /><span className="infantry-hit" /><span className="infantry-bearing" />
       </div>}
       {infantry && <div className="infantry-confirm" hidden={!playing || !captured} />}
+      {playing && !!props.snapshot.alarm && <div className="city-alarm">
+        CITY ALARM · ALL HUNTING <b>{Math.ceil(props.snapshot.alarm)}s</b>
+      </div>}
+      {carryAction && (touch
+        ? <button className="carry-prompt" data-game-ui onClick={() => touchInput.current?.action('carry')}>{carryAction}</button>
+        : <div className="carry-prompt">G · {carryAction}</div>)}
       {!infantry && playing && captured && !fallback && cameraMode !== 'TACTICAL' && (
         <div aria-hidden="true" data-online-aim-weapon={aimWeapon}
           className={`online-reticle${aimWeapon === 'mortar' ? ' online-mortar-reticle' : ''}`}>

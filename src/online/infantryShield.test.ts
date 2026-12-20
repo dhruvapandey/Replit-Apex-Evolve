@@ -23,7 +23,7 @@ it('raises a single glove to the eyes for flash, lowers it for smoke and recover
     const palm = shield.localToWorld(new Vector3(176, 183, -136));
     return { weapon: cropped[0], height: lids.worldToLocal(palm).y };
   }
-  for (const weapon of ['rifle', 'pistol', 'knife'] as const) {
+  for (const weapon of ['rifle', 'pistol', 'knife', 'bazooka'] as const) {
     const pose = { ...idle, weapon };
     const flash = sample({ ...pose, blind: 2, smoked: 0.2 });
     expect(Math.abs(flash.height)).toBeLessThan(25);

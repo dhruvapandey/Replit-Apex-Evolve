@@ -1,6 +1,7 @@
 import { useId, type MouseEvent } from 'react';
 import { DELHI_ARENA, DELHI_LIMIT, delhiWalls } from '../game/delhi';
-import { DELHI_HIDEOUTS, hasHideouts } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, hasHideouts, intactHideouts } from '../game/delhiHideouts';
+import { sightFan } from './stealth';
 import type { XzPoint } from '../game/physics';
 import { delhiRoute } from './delhiNavigation';
 import { DELHI_SWEEP_SECONDS, SQUAD_IDS, type OnlineSnapshot, type PlayerId } from './protocol';
@@ -33,7 +34,7 @@ const coverDistricts = [
   districts[2],
 ];
 const facingAngle = { north: 0, east: 90, south: 180, west: 270 };
-const coverFootprints = DELHI_HIDEOUTS.flatMap(h => h.walls.map(w =>
+const coverFootprints = (sites: typeof DELHI_HIDEOUTS) => sites.flatMap(h => h.walls.map(w =>
   `M${w.minX} ${w.minZ}H${w.maxX}V${w.maxZ}H${w.minX}Z`
 )).join('');
 
@@ -75,18 +76,22 @@ export function CityMap({
   const squad = snapshot ? snapshot.squad : previewSquad;
   const cover = snapshot ? hasHideouts(snapshot) : (previewSquad || previewDuel) && previewInfantry;
   const names = cover ? coverDistricts : districts;
+  const sites = intactHideouts(snapshot?.buildings ?? []);
+  const live = snapshot?.operation;
+  const randomizedPreview = !snapshot && (previewSquad || previewDuel);
   const hunterId = snapshot ? snapshot.squadHunter : previewSquad ? HUNTER_ORDER[0] : undefined;
   const self = snapshot?.players.find(p => p.id === playerId) ?? previewSpawn('p1', previewInfantry);
   const contacts = snapshot ? snapshot.players.flatMap(p => {
-    const fix = snapshot.radar?.[p.id];
-    return p.id !== playerId && p.lives && fix ? [{ ...fix, id: p.id }] : [];
-  }) : SQUAD_IDS.slice(1, previewSquad ? undefined : 2).map(id => previewSpawn(id, previewInfantry));
+    const fix = live ? p : snapshot.radar?.[p.id];
+    return p.id !== playerId && p.lives && fix ? [{ x: fix.x, z: fix.z, id: p.id }] : [];
+  }) : randomizedPreview ? [] : SQUAD_IDS.slice(1, 2).map(id => previewSpawn(id, previewInfantry));
   const range = (point: XzPoint) => Math.hypot(point.x - self.x, point.z - self.z);
   const signal = contacts.sort((a, b) => range(a) - range(b))[0];
   const markers = contacts.map(contact => ({ ...contact, unit: squad ? specialist(contact.id) : undefined }));
   const hunter = markers.find(contact => contact.id === hunterId);
   const labels = expanded && squad ? labelPositions(markers, self, cover, waypoint) : [];
-  const description = (squad
+  const description = (live ? 'Colored cones show enemy sight. White rings mark hunters.'
+    : randomizedPreview ? 'Starting positions change every deployment.' : squad
     ? 'Colored dots mark ' + (snapshot ? 'last radar fixes' : 'starting positions') + ': '
       + (markers.map(m => m.unit?.name).join(', ') || 'none') + '.'
       + (hunter ? ' The white ring marks the active hunter, ' + hunter.unit?.name + '.' : '')
@@ -106,7 +111,7 @@ export function CityMap({
     let target = goal;
     if (cover) {
       let nearest = touch ? 13 : 9;
-      for (const h of DELHI_HIDEOUTS) {
+      for (const h of sites) {
         const distance = Math.hypot(h.x - goal.x, h.z - goal.z);
         if (distance >= nearest) continue;
         nearest = distance;
@@ -118,7 +123,7 @@ export function CityMap({
   };
   return <div className={'city-map' + (expanded ? ' expanded' : '')}>
     <svg viewBox="-176 -176 352 352" onClick={pick} style={{cursor:onPin?'crosshair':undefined}}
-      role="img" aria-label={'Delhi street map. ' + (snapshot ? 'You are the gold arrow. ' : 'The gold arrow marks your start. ') + description}>
+      role="img" aria-label={'Delhi street map. ' + (randomizedPreview ? '' : snapshot ? 'You are the gold arrow. ' : 'The gold arrow marks your start. ') + description}>
       <defs><pattern id={grid} width={44} height={44} patternUnits="userSpaceOnUse">
         <path d="M0 44V0H44" stroke="#fff" opacity=".18" fill="none" strokeWidth="1"/>
       </pattern></defs>
@@ -130,11 +135,20 @@ export function CityMap({
         width={b.maxX-b.minX} height={b.maxZ-b.minZ} fill="#545858" stroke="#818682" strokeWidth="1"/>)}
       <rect x="-176" y="-176" width={size} height={size} fill={'url(#'+grid+')'}/>
       {cover && <g className="city-cover" fill="none" stroke="currentColor">
-        {expanded && <path d={coverFootprints} fill="currentColor" opacity=".62" strokeWidth=".45"/>}
-        {DELHI_HIDEOUTS.map(h => (expanded || range(h) <= 80) &&
+        {expanded && <path d={coverFootprints(sites)} fill="currentColor" opacity=".62" strokeWidth=".45"/>}
+        {sites.map(h => (expanded || range(h) <= 80) &&
           <path key={h.id} transform={`translate(${h.x} ${h.z}) rotate(${facingAngle[h.facing]})`}
             d={expanded ? 'M-6 -5V5H6V-5' : 'M-7 -6V6H7V-6'} strokeWidth={expanded ? 2 : 4.5}/>)}
       </g>}
+      {live && snapshot.players.slice(1).map(p => {
+        const fan = sightFan(p, snapshot, expanded ? 30 : 12);
+        const tint = snapshot.alarm ? '#ff5540' : squad ? specialist(p.id)?.color : '#ff7656';
+        return fan.length > 0 && <polygon className="sight-cone" key={p.id} fill={tint} fillOpacity=".32"
+          stroke={tint} strokeOpacity=".8" strokeWidth={expanded ? .65 : 1.25} strokeLinejoin="round"
+          points={fan.map(v => v.x.toFixed(1) + ',' + v.z.toFixed(1)).join(' ')}/>;
+      })}
+      {live && snapshot.players.slice(1).filter(p => !p.lives && p.id !== snapshot.carrying).map(p =>
+        <path key={p.id} d="M-4 -4L4 4M4 -4L-4 4" transform={`translate(${p.x} ${p.z})`} stroke="#c5c3b5" strokeWidth="2"/>)}
       {expanded && <g className="city-names" textAnchor="middle">
         {names.map(({ x, z, name }) => <text key={name} x={x} y={z}>{name}</text>)}
         <text transform="rotate(-90) translate(54 3)">YAMUNA</text>
@@ -142,28 +156,29 @@ export function CityMap({
       {route.length>0 && <polyline fill="none" points={route.map(p => p.x+','+p.z).join(' ')}
         stroke={waypoint ? '#7ce4ff' : '#ffd26b'} strokeWidth={expanded ? 2.3 : 4} strokeDasharray="7 4"/>}
       {waypoint && pin && <path transform={'translate('+pin.x+' '+pin.z+')'} d="M0 -8 7 0 0 8 -7 0Z" fill="#7ce4ff" stroke="#0a1721" strokeWidth="2"/>}
-      {(!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
+      {!live && (!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
         r={13 + age*7} stroke={unit?.color ?? '#ff5543'} strokeWidth="3"
         opacity={Math.max(0,1-age/DELHI_SWEEP_SECONDS)} fill="none"/>)}
       {markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
-        r={expanded ? 6 : 9} fill={unit?.color ?? '#ff493c'} stroke={unit ? '#101416' : '#ffded4'} strokeWidth="1.7"/>)}
-      {hunter && <g transform={'translate('+hunter.x+' '+hunter.z+')'} fill="none">
+        r={live ? expanded ? 5 : 6 : expanded ? 6 : 9} fill={unit?.color ?? '#ff493c'} stroke={unit ? '#101416' : '#ffded4'} strokeWidth="1.7"/>)}
+      {markers.filter(m => snapshot?.hunters?.includes(m.id) || m.id === hunterId).map(hunter =>
+        <g key={hunter.id} transform={'translate('+hunter.x+' '+hunter.z+')'} fill="none">
         <circle r={expanded ? 10 : 15} stroke="#101416" strokeWidth={expanded ? 4 : 7}/>
         <circle r={expanded ? 10 : 15} stroke="white" strokeWidth={expanded ? 2 : 3.5}/>
-      </g>}
+      </g>)}
       {labels.map(({ x, z }, i) => <g key={markers[i].id} transform={'translate('+x+' '+z+')'} className="city-callsign">
         <rect x="-28" y="-8" width="56" height="16" rx="2" fill="#0b1014"/>
         <text y="4" textAnchor="middle" fill={markers[i].unit?.color}>{markers[i].unit?.name}</text>
       </g>)}
-      <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
+      {!randomizedPreview && <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
         <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>
         <path d="M0 -15 11 11 0 6 -11 11Z" stroke="#191a17" fill="#ffbf32" strokeWidth="2"
           transform={cover ? (expanded ? 'scale(.56)' : 'scale(.8)') : undefined}/>
-      </g>
+      </g>}
     </svg>
     <b>N</b>
     {snapshot && !expanded && <div className="radar-label"><span>{!touch && <>M &nbsp; </>}MAP</span>
-      {signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
+      {live ? <span>{snapshot.alarm ? 'ALERT' : 'LIVE SIGHT'}</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
     </div>}
   </div>;
 }

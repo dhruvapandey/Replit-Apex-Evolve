@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
 import { tankPositionBlocked } from '../game/physics';
 import { ArmorBatch, contactShadow } from './armorGeometry';
-import type { OnlineEvent, OnlinePlayer, OnlineSnapshot, Point3 } from './protocol';
+import type { OnlineEvent, OnlineSnapshot, Point3 } from './protocol';
+import { STREET_HEIGHT_SCALE, streetLanes, tankBumpedCar } from './trafficPhysics';
+import { fleeingDrivers } from './trafficDriver';
 
 // Local +Z faces the grille. Keep the enamel separate so a whole street of
 // differently coloured cars takes only two opaque draws plus contact shadows.
@@ -77,13 +79,8 @@ const routes = [
 // The infantry courts occupy the curb lanes on both sides of the market.
 // Run one lane there, move the local circuits one block out and give the
 // two shopfronts on the north and south crossings a wider berth.
-const infantryRoutes = [
-  { path: loop(-78.8, 2.8, 78.8, 107.8), speed: 8.5, count: 5 },
-  { path: loop(-78.8, -107.8, 78.8, -2.8), speed: 8, count: 5 },
-  { path: loop(-165.3, -105.2, -130, 105.2), speed: 7, count: 4 },
-  { path: loop(130, -105.2, 165.3, 105.2), speed: 7.5, count: 4 },
-  { path: loop(-170.4, -113.2, 170.4, 113.2), speed: -10, count: 8 },
-];
+const infantryRoutes = streetLanes.map(({ left, top, right, bottom, speed, count }) =>
+  ({ path: loop(left, top, right, bottom), speed, count }));
 const paints = [0xd8dcda, 0x9b3026, 0x48748c, 0xc3a67b, 0x576060, 0x999faa];
 const boundaries = [...delhiWalls([]), ...DELHI_WATER];
 const next = new THREE.Vector2();
@@ -95,21 +92,6 @@ function fleet(infantry: boolean) {
   })));
 }
 type Car = ReturnType<typeof fleet>[number];
-
-// Approximate the hull with two overlapping circles, so cars can pass a
-// stationary player without crashing just because they share the street.
-function bumped(car: Car, player: OnlinePlayer) {
-  const dx = player.x - car.position.x, dz = player.z - car.position.y;
-  if (player.lives <= 0 || player.y > 1.5 || dx*dx + dz*dz > 25) return false;
-  const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
-  const relative = player.bodyYaw - car.yaw;
-  for (let end = -1; end <= 1; end += 2) {
-    const x = Math.abs(dx*c - dz*s + end*Math.sin(relative)) - .88;
-    const z = Math.abs(dx*s + dz*c + end*Math.cos(relative)) - 1.94;
-    if (Math.max(0,x)**2 + Math.max(0,z)**2 < 1.57**2) return true;
-  }
-  return false;
-}
 
 function drive(car: Car, time: number) {
   const progress = THREE.MathUtils.euclideanModulo(car.start + time*car.speed/car.path.getLength(), 1);
@@ -139,14 +121,50 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
   const cars = fleet(infantry);
   const [body, trim] = hatchback();
   const paint = new THREE.MeshStandardMaterial({vertexColors:true, metalness:.13, roughness:.35});
-  // On foot the cars are scenery, not cover. Dither close surfaces away
-  // before they fill the camera, without giving away an enemy's position.
+  // Rooms without simulated cars retain their original near-camera fade.
+  const solidCars = { value: false }, blink = { value: false };
+  const scars = new THREE.InstancedBufferAttribute(new Float32Array(cars.length * 4), 4);
+  if (infantry) for (const geometry of [body,trim]) geometry.setAttribute('carScar', scars);
   if (infantry) paint.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+    shader.uniforms.solidCars = solidCars;
+    shader.uniforms.blink = blink;
+    shader.vertexShader = 'attribute vec4 carScar; varying vec4 scar; varying vec3 panel;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        scar = carScar;
+        panel = position;
+        if (abs(scar.w) > 1.5) {
+          float bend = smoothstep(1.28, 1.94, position.z);
+          transformed.z -= bend * (.22 + .073 * sin(position.x * 16.));
+          transformed.y += bend * (.12 + .04 * sin(position.x * 20.));
+        }`);
+    shader.fragmentShader = 'uniform bool solidCars, blink; varying vec4 scar; varying vec3 panel;\n' +
+      shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
       #include <clipping_planes_fragment>
-      float visibility = smoothstep(2.5, 6.5, length(vViewPosition));
-      if (visibility < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00583))))) discard;
-    `);
+      if (!solidCars) {
+        float visibility = smoothstep(2.5, 6.5, length(vViewPosition));
+        if (visibility < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00583))))) discard;
+      }
+    `).replace('#include <opaque_fragment>', `
+      if (scar.w != 0.) {
+        // A torn dark centre with branching safety glass fractures that travel
+        // with the window. Metal hits leave a much smaller exposed steel rim.
+        vec3 d = panel - scar.xyz;
+        float angle = atan(d.y, d.x+d.z+.0001);
+        float r = length(d) * (1. + .14*sin(8.*angle) + .06*cos(17.*angle));
+        bool pane = scar.w < 0. && panel.y > .17 && panel.y < .70;
+        float edge = pane ? .16 : .045;
+        if (r < edge) outgoingLight *= .07;
+        else if (r < edge+.012) outgoingLight = pane ? vec3(.65,.81,.83) : vec3(.27);
+        else if (pane && r < .59) {
+          float crack = sin(11.*angle + .55*sin(5.*angle) + .25*sin(33.*r));
+          if (abs(crack) < .083 || abs(sin(26.*r+sin(7.*angle))) < .056)
+            outgoingLight = vec3(.38,.56,.64);
+        }
+        if (blink && abs(panel.z)>1.79 && abs(panel.x)>.58 && abs(panel.y)<.087)
+          outgoingLight = vec3(2.,.58,.03);
+      }
+      #include <opaque_fragment>`);
   };
   const shadow = contactShadow();
   function batch(geometry: THREE.BufferGeometry, material: THREE.Material, solid: boolean) {
@@ -160,6 +178,10 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
   }
   const panels = batch(body, paint, true), details = batch(trim, paint, true);
   const shadows = batch(shadow.geometry, shadow.material, false);
+  // One small reusable burst for the most recently hit windscreen.
+  let shards: THREE.InstancedMesh | undefined;
+  let broken: (Point3 & {at:number}) | undefined;
+  let drivers: ReturnType<typeof fleeingDrivers> | undefined;
   const matrix = new THREE.Matrix4(), angles = new THREE.Euler(), scale = new THREE.Vector3();
   const color = new THREE.Color();
   let round = 0, time = 0, eventId = 0;
@@ -182,12 +204,18 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
   }
 
   function update(snapshot: OnlineSnapshot, dt: number) {
-    const moving = snapshot.phase === 'playing' || (infantry && snapshot.phase === 'countdown');
+    const moving = snapshot.phase === 'playing' || ((infantry || snapshot.cars) && snapshot.phase === 'countdown');
+    solidCars.value = !!snapshot.cars;
+    blink.value = snapshot.time % .78 < .34;
     if (round !== snapshot.round) {
       round = snapshot.round;
       previous = undefined;
       eventId = 0;
-      time = infantry ? snapshot.time : 0;
+      broken = undefined;
+      if (shards) shards.visible = false;
+      scars.array.fill(0);
+      scars.needsUpdate = true;
+      time = infantry || snapshot.cars ? snapshot.time : 0;
       cars.forEach((car,i) => {
         car.wreckAge = car.side = car.distance = 0;
         panels.setColorAt(i, color.setHex(paints[i%paints.length]));
@@ -198,14 +226,36 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
     const elapsed = moving ? dt : 0;
     // Stay on the match clock on foot, coasting briefly between network
     // packets without reversing when the next packet is slightly late.
-    if (infantry) time = THREE.MathUtils.clamp(time + elapsed, snapshot.time, snapshot.time + .08);
+    if (infantry || snapshot.cars) time = THREE.MathUtils.clamp(time + elapsed, snapshot.time, snapshot.time + .08);
     else time += elapsed;
     cars.forEach((car,i) => {
-      if (!car.side) drive(car,time);
+      const active = snapshot.cars?.[i];
+      if (active) {
+        car.position.set(active.x, active.z);
+        car.yaw = active.yaw;
+        const before = previous?.cars?.[i];
+        const strike = active.strike;
+        if (strike && (active.damage !== before?.damage || active.crashed !== before?.crashed)) {
+          const c = Math.cos(active.yaw), s = Math.sin(active.yaw);
+          const dx = strike.x - active.x, dz = strike.z - active.z;
+          if (strike.glass || !active.shattered) {
+            scars.setXYZW(i, dx*c-dz*s, strike.y/STREET_HEIGHT_SCALE-.75, dx*s+dz*c,
+              (strike.glass ? -1 : 1) * (active.crashed ? 2 : 1));
+            scars.needsUpdate = true;
+          }
+          if (strike.glass) broken = strike;
+          if (active.crashed && !before?.crashed) {
+            effect?.({id: -1-i, kind: active.roll?.blast ? 'blast' : 'impact', x: strike.x, y: strike.y, z: strike.z});
+          }
+          panels.setColorAt(i, color.setHex(paints[i%paints.length]).multiplyScalar(active.crashed ? .35 : .8));
+          details.setColorAt(i, color.setScalar(active.shattered ? .46 : .87));
+          panels.instanceColor!.needsUpdate = details.instanceColor!.needsUpdate = true;
+        }
+      } else if (!car.side) drive(car,time);
       const {x, y:z} = car.position;
-      if (!infantry && !car.side && elapsed && previous !== snapshot) {
+      if (!active && !infantry && !car.side && elapsed && previous !== snapshot) {
         for (const p of snapshot.players) {
-          if (bumped(car,p)) {
+          if (tankBumpedCar({x,z,yaw:car.yaw},p)) {
             crash(car,i,p,false);
             break;
           }
@@ -224,20 +274,51 @@ export function createDelhiTraffic(scene: THREE.Scene, effect?: (event: OnlineEv
         }
       }
       if (car.side) car.wreckAge += elapsed;
-      const t = Math.min(1,car.wreckAge/.85);
+      const t = active?.roll?.progress ?? Math.min(1,car.wreckAge/.85);
       const slide = car.side*car.distance*(1-(1-t)**2);
       const cx = x+slide*Math.cos(car.yaw), cz = z-slide*Math.sin(car.yaw);
-      const roll = -car.side*(t*Math.PI/2 + Math.sin(t*Math.PI)*.55);
+      const panic = active?.panic;
+      const roll = panic ? panic.steer * Math.min(.044, active.speed*.005) * Math.sin(panic.elapsed * 5)
+        : -(active?.roll?.side ?? car.side)*(t*Math.PI/2 + Math.sin(t*Math.PI)*.55);
       const yaw = car.yaw + car.side*t*.33;
-      const elevation = .75 + .18*t + Math.sin(t*Math.PI)*.96;
+      const height = (active ? STREET_HEIGHT_SCALE : 1)*(1-t*.29);
+      const elevation = .75*height*(1-t) + .93*t + Math.sin(t*Math.PI)*.96;
       matrix.makeRotationFromEuler(angles.set(0,yaw,roll,'YXZ'));
-      matrix.scale(scale.set(1,1-t*.29,1-t*.065)).setPosition(cx,elevation,cz);
+      matrix.scale(scale.set(1,height,1-t*.065)).setPosition(cx,elevation,cz);
       panels.setMatrixAt(i,matrix);
       details.setMatrixAt(i,matrix);
       matrix.makeRotationFromEuler(angles.set(-Math.PI/2,yaw,0,'YXZ'))
         .scale(scale.set(.54-t*.15,.69,1)).setPosition(cx,.033,cz);
       shadows.setMatrixAt(i,matrix);
     });
+    if (broken) {
+      const age = time - broken.at;
+      if (age > .64) {
+        if (shards) shards.visible = false;
+        broken = undefined;
+      } else {
+        if (!shards) {
+          shards = batch(new THREE.TetrahedronGeometry(1),
+            new THREE.MeshBasicMaterial({color: 0xc4e8f1}), false);
+          shards.count = 20;
+        }
+        shards.visible = true;
+        for (let i=0; i<shards.count; i++) {
+          const spread = (.35 + (i%7)*.43)*age;
+          matrix.makeRotationFromEuler(angles.set(i+age*13,i*1.42,age*9));
+          matrix.scale(scale.set(.026+(i%3)*.008,.04,.009)).setPosition(
+            broken.x + Math.cos(2.4*i)*spread,
+            Math.max(.05, broken.y + (i%6)*.53*age - 9*age*age),
+            broken.z + Math.sin(2.4*i)*spread);
+          shards.setMatrixAt(i,matrix);
+        }
+        shards.instanceMatrix.needsUpdate = true;
+      }
+    }
+    if (!drivers && snapshot.cars?.some(car => car.panic && !car.speed && !car.crashed)) {
+      drivers = fleeingDrivers(scene, cars.length);
+    }
+    drivers?.(snapshot,time);
     previous = snapshot;
     eventId = snapshot.events.at(-1)?.id ?? eventId;
     panels.instanceMatrix.needsUpdate = details.instanceMatrix.needsUpdate = shadows.instanceMatrix.needsUpdate = true;

@@ -1,5 +1,5 @@
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
-import { hasHideouts } from '../game/delhiHideouts';
+import { hasHideouts, intactHideouts } from '../game/delhiHideouts';
 import { tankPositionBlocked, type XzPoint } from '../game/physics';
 import { specialistProfile } from '../game/enemyAi';
 import { founderAmbush, type DelhiGenome } from './delhiSquad';
@@ -10,6 +10,8 @@ import { disorientedRun } from './infantryDisorientation';
 import { ambushPost, casualtyWatch } from './infantryTactics';
 import { activeHunter, specialist } from './squadRoles';
 import { patrolPost, steerSquad } from './squadTactics';
+import { canSpot, type StealthDirector } from './stealth';
+import { carBlocksStep } from './trafficPhysics';
 import {
   DELHI_SWEEP_SECONDS, emptyOnlineInput, ONLINE_CANNON_SPEED, ONLINE_MORTAR_RANGE, ONLINE_TICK_RATE,
   type OnlineInput, type OnlineSnapshot, type PlayerId,
@@ -38,8 +40,23 @@ function approach(self: XzPoint, fix: XzPoint, state: OnlineSnapshot, offset: nu
     .sort((a, b) => distance(a, self) - distance(b, self))[0] ?? fix;
 }
 
+// Split pursuit across several local streets, even when several units are
+// coming off the same bridge. Don't require a firing lane to a hidden target.
+function cordon(fix: XzPoint, state: OnlineSnapshot, slot: number) {
+  const walls = delhiWalls(state.buildings, hasHideouts(state));
+  const radius = state.infantry ? INFANTRY.radius : 1.6;
+  const lanes: XzPoint[] = [];
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4;
+    const point = { x: fix.x + 18 * Math.sin(angle), z: fix.z + 18 * Math.cos(angle) };
+    if (Math.max(Math.abs(point.x), Math.abs(point.z)) < DELHI_LIMIT - 2
+      && !tankPositionBlocked(point, DELHI_WATER, radius) && !tankPositionBlocked(point, walls, radius)) lanes.push(point);
+  }
+  return lanes.length ? lanes[slot % lanes.length] : fix;
+}
+
 /** Local rival. Produces the same input packets as a human, never edits the simulation. */
-export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
+export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, director?: StealthDirector) {
   const rival = id === 'p1' ? 'p2' : 'p1';
   const specialty = genome?.role ?? specialist(id)?.role;
   const genes = genome?.genes ?? (specialty && specialistProfile(specialty));
@@ -47,6 +64,10 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
   let round = 0, seq = 0;
   let lastTime = 0, nextRoute = 0, nextAction = 0, nextFlash = 0, nextMortar = 0;
   let home: XzPoint = { x: 0, z: 0 };
+  let homeYaw = 0, onPatrol = false, returning = false;
+  let alerted = false;
+  let scan: (XzPoint & { time: number }) | undefined;
+  let previousScan: typeof scan;
   let lastSeen: (XzPoint & { time: number }) | undefined;
   let lastCorner: XzPoint | undefined;
   let start = 0, shots = 0;
@@ -54,6 +75,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
   let velocity = { x: 0, z: 0 };
   let route: XzPoint[] = [];
   let knifePost: XzPoint | undefined;
+  let checkedSector: XzPoint | undefined;
   let crossing: XzPoint | undefined;
   let seed = 0;
   let post: ReturnType<typeof ambushPost>;
@@ -71,6 +93,11 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (!self?.lives || !target?.lives || state.phase !== 'playing') return input;
     const time = state.time;
     const infantry = self.infantry;
+    const operation = !!state.operation;
+    const alarm = operation && !!state.alarm;
+    const danger = operation ? director?.danger : undefined;
+    const ranger = operation && self.name.startsWith('Ranger');
+    const marshal = operation && self.name.startsWith('Marshal');
     if (infantry) input.weapon = usableWeapon(infantry, 'rifle');
     const duel = state.duelRole;
     const role = duel ?? (state.squad ? specialty : undefined);
@@ -79,24 +106,28 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     const pace = stats ? Math.min(1, ((duel ? 0.62 : 0.4) + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0)) * Math.sqrt(power)) : 1;
     const space = stats ? 49 + 24 * (stats.coverDiscipline - stats.aggression)
       + (role === 'marksman' ? 22 : role === 'sprinter' ? -10 : 0) : 72;
-    const standoff = (space + (duel ? 19 : 0)) * (infantry ? 0.46 : 1);
+    const standoff = (space + (duel ? 19 : 0) + (ranger ? 30 : 0)) * (infantry ? 0.46 : 1);
     if (round !== state.round || time < lastTime) {
       round = state.round;
       route = [];
       panic = undefined;
       knifePost = undefined;
+      checkedSector = undefined;
       lastSeen = undefined;
+      scan = previousScan = undefined;
       lastCorner = undefined;
       home = { x: self.x, z: self.z };
-      if (state.squad && hasHideouts(state)) {
-        post = ambushPost(home, ambush);
-        watch = casualtyWatch(ambush);
+      homeYaw = self.yaw;
+      returning = false;
+      if (hasHideouts(state)) {
+        if (state.squad) post = ambushPost(home, ambush);
+        if (state.squad || danger?.length) watch = casualtyWatch(ambush, danger);
       }
       shots = burst = 0;
       start = time;
       nextRoute = nextAction = nextFlash = 0;
       nextMortar = time + 6;
-      seed = [...state.code].reduce((n, c) => n + c.charCodeAt(0), round) + Number(id[1]) - 2;
+      seed = [...state.code].reduce((n, c) => n + c.charCodeAt(0), round) + Number(id.slice(1)) - 2;
       if (duel && stats) {
         cover = infantry ? duelCover(duel, stats, seed) : undefined;
         utility = duelUtility(duel, seed);
@@ -107,7 +138,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       const side = Math.sign(self.x);
       // Approach the central bridge by different lanes in a foot duel.
       // The outer bridges are viable for squad flanks, but too far for one runner.
-      crossing = state.squad ? undefined : infantry
+      crossing = state.squad || operation ? undefined : infantry
         ? [{ x: 0, z: 0 }, { x: 29, z: -54 }, { x: 0, z: 9 }][seed % 3]
         : { x: 0, z: [0, 108, -108][seed % 3] * side };
     }
@@ -126,18 +157,45 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     if (self.blind > 0) return input;
 
     const hideouts = hasHideouts(state);
-    const guard = !!state.squad && !!stats && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id;
-    const inSight = self.smoked <= 0 && delhiVisible(self, target, state.buildings, state.smokes, hideouts);
+    const guard = !!state.squad && !!stats && !alarm && !(operation && state.hunters
+      ? state.hunters.includes(id) : (state.squadHunter ?? activeHunter(state.players, hideouts)) === id);
+    if (operation && (guard !== onPatrol || alarm !== alerted)) {
+      onPatrol = guard;
+      alerted = alarm;
+      returning = guard && distance(self, home) > 12;
+      checkedSector = undefined;
+      route = [];
+      nextRoute = 0;
+      knifePost = undefined;
+    }
+    const inSight = operation ? canSpot(self, target, state)
+      : self.smoked <= 0 && delhiVisible(self, target, state.buildings, state.smokes, hideouts);
     const radius = (role === 'marksman' ? 92 : 62) * (infantry ? 0.7 : 1);
-    const visible = inSight && (!guard || distance(home, target) <= radius);
+    const visible = inSight && (operation || !guard || distance(home, target) <= radius);
     // Seeing the other bank doesn't mean we can drive straight there.
     const closing = !!stats && !guard && visible && distance(self, target) > (duel ? 150 : standoff + 22);
     if (role === 'artillery' && !infantry && inSight && !visible) {
       lastSeen = { x: target.x, z: target.z, time };
     }
-    // Only a sighting or the shared radar sweep can update a hidden contact.
-    const fix = lastSeen && lastSeen.time > (state.radar?.time ?? -1)
-      ? lastSeen : state.radar && { ...state.radar[rival], time: state.radar.time };
+    // Hunters get a sector, not the exact hiding spot. The Marshal uses
+    // consecutive scans to cut off a runner. Guards rely on eyes and ears,
+    // except for a tank mortar crew's periodic fire-control radar.
+    const sweep = state.radar;
+    if (!sweep) scan = previousScan = undefined;
+    else if (sweep.time !== scan?.time) {
+      previousScan = scan;
+      const snap = (n: number) => operation && infantry ? Math.round(n / 8) * 8 : n;
+      scan = { x: snap(sweep[rival].x), z: snap(sweep[rival].z), time: sweep.time };
+    }
+    let fix = !operation || !guard || (role === 'artillery' && !infantry) ? scan : undefined;
+    if (marshal && fix && previousScan && distance(self, fix) > 28) {
+      const lead = Math.min(0.55, 14 / Math.max(1, distance(fix, previousScan)));
+      fix = { ...fix, x: fix.x + (fix.x - previousScan.x) * lead, z: fix.z + (fix.z - previousScan.z) * lead };
+    }
+    if (lastSeen && (!fix || lastSeen.time > fix.time) && (!operation || time - lastSeen.time < 5)) fix = lastSeen;
+    const noise = operation && director?.heard(id, time);
+    if (noise && (!fix || noise.time >= fix.time)) fix = noise;
+    if (alarm) fix = { x: target.x, z: target.z, time };
     const contact = visible ? { x: target.x, z: target.z, time } : fix;
     if (watch?.(self, state, input, contact, visible, dt)) {
       burst = 0;
@@ -162,7 +220,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       // Leave room for vertical separation from a crouching target.
       const strike = visible && distance(self, target) <= INFANTRY.knife.range - 0.4;
       if (!strike && time >= nextRoute) {
-        route = delhiRoute(self, goal, state.buildings, hideouts).slice(1);
+        route = delhiRoute(self, goal, state.buildings, hideouts, danger).slice(1);
         // A nearby radar dot can require a long detour around a city block.
         if (guard && goal !== anchor && route.some(step => distance(step, anchor) > 12)) {
           route = delhiRoute(self, anchor, state.buildings, hideouts).slice(1);
@@ -245,7 +303,8 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
       const scale = pace / Math.max(2, distance(self, post) * 1.8);
       input.moveX = (post.x - self.x) * scale;
       input.moveZ = (post.z - self.z) * scale;
-      lookAt = fix ?? post;
+      const scanYaw = homeYaw + Math.sin((time - start) * 0.48 + seed) * 1.22;
+      lookAt = fix ?? (operation ? { x: self.x - Math.sin(scanYaw), z: self.z - Math.cos(scanYaw) } : post);
     }
     const inDuelCover = contact && !burst && cover?.(self, state, input, contact, visible, pace, shots);
     if (inDuelCover) {
@@ -269,20 +328,39 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
         nextRoute = 0;
       }
       if (time >= nextRoute) {
-        const goal = state.squad ? destination : crossing ?? (distance(self, destination) > 40
+        if (checkedSector && distance(checkedSector, destination) > 16) checkedSector = undefined;
+        let goal = (state.squad && !ranger) || checkedSector ? destination : crossing ?? (distance(self, destination) > 40
           ? approach(self, destination, state, standoff + 16) : destination);
-        route = delhiRoute(self, goal, state.buildings, hideouts).slice(1);
+        if (alarm && !visible && !checkedSector && distance(self, destination) > 24) {
+          goal = cordon(destination, state, seed);
+        }
+        // Don't oscillate back to a sniping perch after checking it.
+        if (operation && !visible && distance(self, goal) < 4) {
+          checkedSector = { x: destination.x, z: destination.z };
+          goal = destination;
+        }
+        // A sector can land just outside the rear wall of a hideout.
+        // Search the nearby pocket rather than circling the marker forever.
+        if (operation && hideouts && !visible && !alarm && distance(self, destination) < 18) {
+          const court = intactHideouts(state.buildings).find(h => distance(h, destination) < 9);
+          if (court) goal = court.pocket;
+        }
+        route = delhiRoute(self, goal, state.buildings, hideouts, danger).slice(1);
         nextRoute = time + (stats ? (1.15 - 0.7 * stats.navigation) * (role === 'navigator' ? 0.5 : 1) / power : 0.55);
       }
       // Don't round a tight doorway corner before clearing its jamb.
       while (route.length && distance(self, route[0]) < (hideouts ? 0.23 : 0.65)) route.shift();
       if (route.length) {
         const waypoint = route[0];
-        if (!visible) lookAt = waypoint;
+        if (!visible) lookAt = noise && !alarm ? noise : waypoint;
         const length = distance(self, waypoint);
         input.moveX = pace * (waypoint.x - self.x) / length;
         input.moveZ = pace * (waypoint.z - self.z) / length;
         if (role === 'sprinter' || (role === 'navigator' && route.length > 1)) input.sprint = true;
+      } else if (operation && !visible) {
+        // At the center of an empty search sector, actually look around.
+        const yaw = self.yaw + dt * 1.8;
+        lookAt = { x: self.x - Math.sin(yaw), z: self.z - Math.cos(yaw) };
       }
     }
     if (contact && !visible && state.smokes.length && screen?.(self, state, input, contact, pace)) {
@@ -291,9 +369,31 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome) {
     }
     if (!lookAt) return input;
 
-    const inCover = inDuelCover || (guard && post?.(self, state, input, contact, visible, pace));
+    if (returning && distance(self, home) < 6) returning = false;
+    const inCover = inDuelCover || (guard && !returning && post?.(self, state, input, contact, visible, pace));
+    if (operation && post && inCover && !contact) lookAt = post.opening;
     if (stats && !inCover) steerSquad(input, self, state, guard ? home : undefined,
       role === 'dodger' && !infantry ? (0.24 + stats.evasion * 0.4) * power : 0);
+    if (returning && !visible) {
+      if (time >= nextRoute) {
+        route = delhiRoute(self, home, state.buildings, hideouts, danger).slice(1);
+        nextRoute = time + 1;
+      }
+      while (route.length && distance(self, route[0]) < 0.25) route.shift();
+      if (route.length) {
+        lookAt = fix ?? route[0];
+        const speed = pace / distance(self, route[0]);
+        input.moveX = (route[0].x - self.x) * speed;
+        input.moveZ = (route[0].z - self.z) * speed;
+        input.sprint = true;
+      }
+    }
+    if (operation && self.infantry && state.cars && carBlocksStep(state.cars, self, { x: self.x + input.moveX, z: self.z + input.moveZ })) {
+      const side = seed % 2 ? 1 : -1;
+      const { moveX, moveZ } = input;
+      input.moveX = -moveZ * side;
+      input.moveZ = moveX * side;
+    }
 
     const traverse = (stats ? 1.5 + stats.projectileSpeed / 10 : 3.7) * dt * power;
     if (contact && !burst && time >= nextAction

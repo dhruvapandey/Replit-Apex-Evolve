@@ -8,6 +8,7 @@ import {district,streetFurniture} from './delhiDistrict';
 import {StreetPoles} from './delhiPoles';
 import {createDelhiDamage} from './delhiDamage';
 import {hideoutArt,overlapsHideout} from './delhiHideoutArt';
+import { DELHI_HIDEOUTS } from '../game/delhiHideouts';
 
 function atmosphere(scene:THREE.Scene) {
   scene.background = new THREE.Color(0xe9d7ba);
@@ -157,12 +158,16 @@ export function createDelhiWorld(scene:THREE.Scene,hideouts=false) {
   const skyline=new Batch(),outerWalls=new Batch();
   district(skyline,outerWalls,trees,rng);
   streetFurniture(props,poles);
-  if(hideouts) {
-    const masonry=new Batch(),shops=new Batch();
-    hideoutArt(masonry,shops,props);
-    masonry.mesh(scene,stone);
-    shops.mesh(scene,material(tex.walls),false);
-  }
+  // Keep three draw calls for the whole district. Remove only the triangles
+  // of a breached site, restoring the original indices on the next round.
+  const artwork = [new Batch(), new Batch(), new Batch()];
+  const offsets = (hideouts ? DELHI_HIDEOUTS : []).map(site => {
+    hideoutArt(artwork[0], artwork[1], artwork[2], [site]);
+    return artwork.map(batch => batch.indices.length);
+  });
+  const buffers = hideouts ? artwork.map((batch, i) => batch.mesh(scene,
+    i === 0 ? stone : i === 1 ? material(tex.walls) : plain, i !== 1).geometry.index!) : [];
+  const missing = new Set<number>();
   skyline.mesh(scene,plain,false,false);
   outerWalls.mesh(scene,material(tex.walls),false,false);
   poles.mesh(scene,plain,material(tex.signs));
@@ -189,8 +194,19 @@ export function createDelhiWorld(scene:THREE.Scene,hideouts=false) {
   const damage=createDelhiDamage(scene,blocks.map(b=>b.scars),poles);
   return {
     syncBuildings(states:OnlineBuilding[]) {
+      if (hideouts) DELHI_HIDEOUTS.forEach((site,i) => {
+        const gone = states.some(s => s.id === site.walls[0].id && s.destroyed);
+        if (gone === missing.has(i)) return;
+        if (gone) missing.add(i); else missing.delete(i);
+        buffers.forEach((buffer,j) => {
+          const start = offsets[i-1]?.[j] ?? 0, end = offsets[i][j];
+          if (gone) buffer.array.fill(0,start,end);
+          else buffer.array.set(artwork[j].indices.slice(start,end),start);
+          buffer.needsUpdate = true;
+        });
+      });
       statesById.fill(undefined);
-      for(const b of states)statesById[b.id]=b;
+      for(const b of states)if(b.id >= 0)statesById[b.id]=b;
       blocks.forEach((visual,i)=>visual.sync(statesById[i]));
       gates.forEach(g=>g.root.visible=g.piers.every(b=>b.root.visible));
     },

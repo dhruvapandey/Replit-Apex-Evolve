@@ -281,8 +281,8 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
             <CityMap snapshot={snapshot} playerId={playerId} waypoint={waypoint} touch={touch}/>
           </button>}
           <div className="online-hud" data-game-ui>
-            <PlayerStatus label={solo ? 'YOU' : self.name} value={self.lives} health={infantry} />
-            <div className="online-match-hud"><small>{squad ? 'EVOLVE 1V5' : solo ? 'AI DUEL' : 'ONLINE 1V1'}</small><b>{solo ? 'GEN' : 'ROUND'} {String(snapshot.generation ?? snapshot.round).padStart(2, '0')}</b><span>{ARENA_CONFIGS[snapshot.arenaId].name}</span></div>
+            <PlayerStatus label={solo ? 'YOU' : self.name} value={self.lives} max={self.maxLives} health={infantry} />
+            <div className="online-match-hud"><small>{squad ? 'EVOLVE 1V' + (snapshot.players.length - 1) : solo ? 'AI DUEL' : 'ONLINE 1V1'}</small><b>{solo ? 'GEN' : 'ROUND'} {String(snapshot.generation ?? snapshot.round).padStart(2, '0')}</b><span>{ARENA_CONFIGS[snapshot.arenaId].name}</span></div>
             {squad ? <SquadStatus snapshot={snapshot}/> :
               <PlayerStatus rival label={opponent?.name ?? 'WAITING FOR RIVAL'} value={rivalLives} health={infantry} />}
           </div>
@@ -307,9 +307,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
-              <p>Gold is you. {squad ? infantry && !snapshot.squadHunter
-                ? 'The remaining guards hold their sectors. Find them using the radar.'
-                : 'The white ring marks the current hunter on the last radar sweep.' : 'Red marks the last radar sweep.'}{' '}
+              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
                 {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}

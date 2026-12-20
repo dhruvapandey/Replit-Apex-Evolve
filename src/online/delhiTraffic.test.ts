@@ -4,6 +4,7 @@ import { DELHI_WATER, delhiWalls } from '../game/delhi';
 import { tankPositionBlocked } from '../game/physics';
 import { createDelhiTraffic } from './delhiTraffic';
 import { OnlineSimulation } from './simulation';
+import { createStreetCars, damageCar } from './trafficPhysics';
 
 function setup(infantry = false) {
   const scene = new THREE.Scene();
@@ -26,6 +27,48 @@ function setup(infantry = false) {
 }
 
 describe('Delhi street traffic', () => {
+  it('runs a driver to safety from a stopped car without spawning any combatants', () => {
+    const {simulation, frame, scene} = setup(true);
+    const state = simulation.state;
+    state.cars = createStreetCars('escape');
+    const car = state.cars[0];
+    Object.assign(car, {x:-78.8, z:54, speed:0, yaw:0});
+    damageCar(state, 0, {x:car.x,y:.75,z:car.z});
+    frame(.03);
+    const bodies = scene.children[3] as THREE.InstancedMesh;
+    expect(bodies.count).toBe(0);
+    frame(.5);
+    expect(bodies.count).toBe(1);
+    const m = new THREE.Matrix4();
+    bodies.getMatrixAt(0, m);
+    const p = new THREE.Vector3().setFromMatrixPosition(m);
+    frame(.5);
+    bodies.getMatrixAt(0,m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).distanceTo(p)).toBeGreaterThan(2);
+    frame(5);
+    expect(bodies.count).toBe(0);
+    expect(state.players).toHaveLength(0);
+  });
+
+  it('uses the physical cars for solo, carries damage with them and resets the glass on rematch', () => {
+    const {simulation, frame, position, panels, scene} = setup(true);
+    const state = simulation.state;
+    state.cars = createStreetCars('test');
+    const car = state.cars[0];
+    frame(.03);
+    expect(position().x).toBeCloseTo(car.x);
+    expect(position().z).toBeCloseTo(car.z);
+    damageCar(state, 0, {x:car.x,y:1.45,z:car.z});
+    frame(.03);
+    expect(panels.geometry.attributes.carScar.getW(0)).toBe(-1);
+    expect(scene.children[3].visible).toBe(true);
+    state.cars = createStreetCars('rematch');
+    state.round++;
+    frame(.03);
+    expect(scene.children[3].visible).toBe(false);
+    expect(panels.geometry.attributes.carScar.getW(0)).toBe(0);
+  });
+
   it.each([true, false])('clears walls, shops, water and other cars on all three crossings (infantry: %s)', infantry => {
     const {simulation, frame, position, panels, scene} = setup(infantry);
     const barriers = [...delhiWalls([], infantry), ...DELHI_WATER];

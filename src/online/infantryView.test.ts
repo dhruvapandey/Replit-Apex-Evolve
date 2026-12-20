@@ -1,9 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { Ray, Vector3 } from 'three';
+import { Ray, Scene, Vector3 } from 'three';
 import { cannonDirectionForAngles } from '../game/cannon';
 import { ADS_ZOOM, infantryLook, mouseLook, shoulderAim } from './mouseAim';
 import { emptyOnlineInput } from './protocol';
+import { createInfantryView } from './infantryView';
 import { OnlineSimulation, predictOnlineMovement, soldierIntersection } from './simulation';
+
+it('recruits one model per new specialist and moves a carried casualty to the drop spot', () => {
+  const game = new OnlineSimulation('POST01', 'delhi', true, true);
+  game.join('p1', 'You');
+  const body = { ...game.state.players[0], id: 'p10' as const, lives: 0, x: -80, z: 34 };
+  const host = { querySelector: () => null } as unknown as HTMLElement;
+  const view = createInfantryView(new Scene(), host, 'p1', ['p1'], true);
+  try {
+    const model = view.group(body.id);
+    expect(view.group(body.id)).toBe(model);
+    view.sync(game.state);
+    view.fallen(body, 2);
+    expect(model.visible).toBe(true);
+    game.state.carrying = body.id;
+    view.sync(game.state);
+    view.fallen(body, 0.016);
+    expect(model.visible).toBe(false);
+    delete game.state.carrying;
+    body.z = 51;
+    view.sync(game.state);
+    view.fallen(body, 0.016);
+    expect(model.visible).toBe(true);
+    expect(model.position.z).toBeCloseTo(body.z, 0);
+  } finally {
+    view.dispose();
+  }
+});
 
 describe('infantry sights', () => {
   it('preserves hip-fire sensitivity and scales both axes with optic magnification', () => {

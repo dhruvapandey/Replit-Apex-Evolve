@@ -66,3 +66,8 @@ function build([x, z, facing, kind]: Site, id: number): DelhiHideout {
 export const DELHI_HIDEOUTS = [
   ...west, ...west.map<Site>(([x,z,facing,kind]) => [-x, -z, opposite[facing], kind]),
 ].map(build);
+
+export function intactHideouts(buildings: readonly {id: number; destroyed: boolean}[]) {
+  const lost = new Set(buildings.filter(b => b.id < 0 && b.destroyed).map(b => Math.floor((-b.id - 1) / 8)));
+  return lost.size ? DELHI_HIDEOUTS.filter(site => !lost.has(site.id)) : DELHI_HIDEOUTS;
+}

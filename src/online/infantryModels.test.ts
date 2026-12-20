@@ -1,4 +1,4 @@
-import { Box3, Mesh } from 'three';
+import { Box3, Mesh, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSoldier, createViewWeapon, type InfantryPose } from './infantryModels';
 
@@ -24,9 +24,9 @@ function measure(model: ReturnType<typeof createSoldier>, pose: InfantryPose) {
 }
 
 describe('third-person infantry', () => {
-  it.each([true, false])('keeps all three weapons at hit-volume height (local: %s)', friendly => {
+  it.each([true, false])('keeps all four weapons at hit-volume height (local: %s)', friendly => {
     const model = createSoldier(friendly);
-    for (const weapon of ['rifle', 'pistol', 'knife'] as const) {
+    for (const weapon of ['rifle', 'pistol', 'knife', 'bazooka'] as const) {
       for (const crouch of [0, 1]) {
         const { bounds, draws, triangles } = measure(model, { ...idle, weapon, crouch });
         expect(bounds.min.y).toBeCloseTo(0, 3);
@@ -56,6 +56,40 @@ describe('third-person infantry', () => {
       }
     }
   });
+});
+
+it('keeps the launcher sight unobstructed and steady at full aim even when moving', () => {
+  const { group, update } = createViewWeapon();
+  const rocket = group.getObjectByName('Bazooka')!;
+  const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+  const pose = { ...idle, weapon: 'bazooka' as const, ads: 1 };
+  update(pose);
+  group.updateMatrixWorld();
+  const aimed = rocket.matrixWorld.clone();
+  expect(group.children.filter(child => child.visible)).toEqual([rocket]);
+  expect(ray.intersectObjects(rocket.children.filter(child => child.visible))).toHaveLength(0);
+  update({ ...pose, movement: 1, time: 0.35, sprint: 1, crouch: 1 });
+  group.updateMatrixWorld();
+  expect(rocket.matrixWorld).toEqual(aimed);
+  update(idle);
+  expect(rocket.visible).toBe(false);
+});
+
+it('hides the muzzle flash in both views with the suppressor attached', () => {
+  const arms = createViewWeapon();
+  const model = createSoldier(true);
+  const cap = arms.group.getObjectByName('AK suppressor')!;
+  const loud = { ...idle, recoil: 1 };
+  const quiet = { ...loud, suppressed: true };
+  arms.update(loud);
+  expect(cap.visible).toBe(false);
+  const flash = cap.parent!.children.find(o => o instanceof Mesh && o.material.transparent && o.visible
+    && o.position.z < -600)!;
+  expect(flash.visible).toBe(true);
+  arms.update(quiet);
+  expect(cap.visible).toBe(true);
+  expect(flash.visible).toBe(false);
+  expect(measure(model, quiet).draws).toBe(measure(model, loud).draws - 1);
 });
 
 it('presents the knife to the right of the sights and sweeps across on attack', () => {

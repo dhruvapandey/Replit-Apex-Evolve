@@ -14,7 +14,7 @@ npm run dev
 ```
 
 Open the URL printed by Vite. Operation Delhi supports keyboard and mouse or touch
-in AI Duel, Evolve 1v5 and Online 1v1. Classic arenas on the main menu require a
+in AI Duel, Evolve 1v8 and Online 1v1. Classic arenas on the main menu require a
 keyboard and mouse. On a phone, use a WebGL 2 browser and turn it sideways for a wider view.
 
 - Tap **Tap to play**, then drive with the left stick. Push it to the rim to sprint in Delhi.
@@ -31,32 +31,44 @@ Infantry is selected on a fresh visit. Choose Tanks on the menu or open
 
 Press **1** for the AK-47, **2** for the P9, or **3** for the knife. **Q**
 or the touch weapon button cycles usable weapons. **R** reloads from reserves.
-The HUD shows loaded rounds and spares separately. Each duelist gets 300 rifle
-and 90 pistol rounds in total per round. In Evolve you get the same supply;
+The HUD shows loaded rounds and spares separately. Each duelist starts with 300 rifle
+and 90 pistol rounds. In Evolve you start with the same supply;
 each bot gets 60 and 30. Empty guns switch automatically when no spares remain.
 The knife makes a short forward sweep on left click or **Slash**.
 
+In solo infantry matches, press **4** to equip the bazooka. One direct hit destroys
+a marked hideout until the next deployment. Fire once per click or tap. You get
+one rocket in generations 1–2, two in 3–4 and another every other generation.
+The AK starts suppressed. Toggle it with **B** or the AK button on the phone.
+
 ### Delhi · AI duel
 
-In infantry and tank duels, a shuffled rotation gives each of the five
+In infantry and tank duels, a shuffled rotation gives each of the eight
 specialists a turn. Win to evolve the roster and add five percentage points
 of AI power. A loss lowers power by eight points for a retry of the same
 generation. Draws keep the current power. The range is 65–150%. The results
 screen names your next rival. Returning to the menu starts a fresh run.
 
 In infantry AI matches, press **M** and select a teal bracket to route to
-cover. The bracket opens toward the entrance. Moving cars are scenery, not
-solid cover. Online human opponents don't use AI difficulty or specialist rules.
+cover. The bracket opens toward the entrance. In both types of AI match, cars
+can block sight and shots. Online human opponents don't use these solo rules.
 
-### Delhi · Infantry · Evolve 1v5
+### Delhi · Evolve 1v8
 
-The Scout hunts first, followed by the Flanker. Track down the other three guards
-in their sectors. Press **M** to see the roster and map. The Sentinel waits inside
-cover and peeks when a contact enters its firing lane. After a win, other specialists
-can inherit ambush skills. A loss makes the same generation easier to retry.
+Every solo deployment scatters the players across both banks. Evolve starts with
+eight specialists and gains one new recruit per win. Two mobile enemies hunt
+while guards defend their sectors. Press **M** for the roster, live vision cones
+and routes. After a win, combat and ambush traits cross over. Rivals remember
+hazardous approaches within the current run and prefer alternative routes.
+A loss makes the same generation easier to retry.
 
-Fallen opponents stay until the next round. A bot that sees one can use a fresh
-radar fix or sighting to aim a flash. Infantry can throw only flash and smoke;
+Winning in Evolve or AI Duel gives one more smoke and flash, plus 5% of the
+starting health, sprint speed (up to double), gun fire rate and infantry ammo.
+Infantry bursts tighten, and tanks gain faster shells and mortar reloads.
+
+Fallen opponents stay until the next round. Seeing a casualty triggers a 25-second
+city alarm. All survivors track you until it clears. On foot use **G** near a body
+to carry it, then **G** again to drop it behind cover. Infantry can throw only flash and smoke;
 neither does damage. Flashed bots shield their eyes and stagger, while bots in
 smoke cover their faces and scramble for clear air. A confirmed knife strike
 shows a red hit marker and a brief blood effect.

@@ -83,8 +83,8 @@ function shop(signs: Batch, trim: Batch, at: Face, width: number, index: number)
   }
 }
 
-export function hideoutArt(stone: Batch, signs: Batch, trim: Batch) {
-  for (const h of DELHI_HIDEOUTS) {
+export function hideoutArt(stone: Batch, signs: Batch, trim: Batch, sites = DELHI_HIDEOUTS) {
+  for (const h of sites) {
     const alongX = h.facing === 'north' || h.facing === 'south';
     const w = alongX ? h.width : h.depth, d = alongX ? h.depth : h.width;
     // The dark stone plinth clears kerbs where a court spans the pavement.

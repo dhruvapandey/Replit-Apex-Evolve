@@ -71,6 +71,8 @@ export function TouchControls({ input, player, weapon, camera, city, solo }: Pro
       <ChevronUp aria-hidden="true"/><i/>{city && <span>Sprint</span>}
     </div>
     <div className="touch-tools">
+      {kit?.suppressed !== undefined && <button aria-label="AK suppressor" aria-pressed={kit.suppressed}
+        onClick={() => input.current?.action('suppress')}><span>AK<br/>{kit.suppressed ? 'Quiet' : 'Loud'}</span></button>}
       <button aria-label="Recenter aim" onClick={() => input.current?.action('center')}><LocateFixed/></button>
       <button aria-label="Switch camera" onClick={() => input.current?.action('camera')}><Camera/><span>{camera === 'COCKPIT' ? 'POV' : camera === 'CHASE' ? 'Chase' : 'Top'}</span></button>
       <button aria-label={solo ? 'Pause game' : 'Release controls'} onClick={() => input.current?.action('pause')}><Pause/></button>
@@ -81,7 +83,7 @@ export function TouchControls({ input, player, weapon, camera, city, solo }: Pro
     </div>}
     <div className="touch-actions">
       <div className="touch-kit">
-        {kit && <button aria-label="Aim down sights" aria-pressed={!!gun && kit.ads} disabled={!gun || kit.reload > 0}
+        {kit && <button aria-label="Aim down sights" aria-pressed={!knife && kit.ads} disabled={knife || kit.reload > 0}
           onClick={() => input.current?.action('ads')}><Scan/><span>ADS</span></button>}
         {kit && <button disabled={!gun || reserve === 0 || kit.reload > 0 || kit[gun] >= INFANTRY[gun].capacity}
           onClick={() => input.current?.action('reload')}><RotateCw/><span>Reload</span></button>}
@@ -96,7 +98,7 @@ export function TouchControls({ input, player, weapon, camera, city, solo }: Pro
           disabled={!canSwitch} onClick={() => input.current?.action('weapon')}>
           {canSwitch && <Repeat2/>}
           {kit ? <span className="touch-loadout">
-            {knife ? 'Knife' : gun === 'rifle' ? 'AK-47' : 'P9'}
+            {active === 'bazooka' ? 'RPG ×' + kit.rockets : knife ? 'Knife' : gun === 'rifle' ? 'AK-47' : 'P9'}
             {gun && <b>{kit.reload > 0 ? 'Load ' + kit.reload.toFixed(1) + 's' : <>
               {kit[gun]}{reserve !== undefined && <em> / {reserve}</em>}
             </>}</b>}

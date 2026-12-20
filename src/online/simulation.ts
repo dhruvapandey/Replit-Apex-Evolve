@@ -1,6 +1,8 @@
 import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
-import { hasHideouts } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, hasHideouts } from '../game/delhiHideouts';
+import { deployOperation, reachableBody } from './operation';
+import { carBlocksStep, carHit, damageCar, moveStreetCars } from './trafficPhysics';
 import {
   BREACH_RADIUS, breachCenterForImpact, pointInsideBreach, registerBreachHit,
   type BreachProgress,
@@ -42,7 +44,7 @@ export const INFANTRY_SPAWNS: Record<PlayerId, [number, number]> = {
 };
 const EPSILON = 1e-7;
 type Obstacle = ArenaObstacle & { id: number; height: number };
-type Collision = { t: number; building?: number; player?: PlayerId; headshot?: boolean };
+type Collision = { t: number; building?: number; car?: number; player?: PlayerId; headshot?: boolean };
 type ReceivedInput = {
   value: OnlineInput;
   at: number;
@@ -53,6 +55,8 @@ type ReceivedInput = {
   pendingFlash?: OnlineInput;
   pendingReload?: boolean;
   pendingJump?: boolean;
+  pendingCarry?: boolean;
+  pendingSuppress?: boolean;
 };
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -71,7 +75,7 @@ export function normalizeOnlineInput(value: unknown): OnlineInput | null {
     || typeof raw.yaw !== 'number' || !Number.isFinite(raw.yaw) || Math.abs(raw.yaw) > 1e6
     || typeof raw.pitch !== 'number' || !Number.isFinite(raw.pitch) || Math.abs(raw.pitch) > Math.PI
     || typeof raw.fire !== 'boolean' || typeof raw.smoke !== 'boolean' || typeof raw.flash !== 'boolean'
-    || ['sprint', 'jump', 'crouch', 'ads', 'reload'].some(k => raw[k] !== undefined && typeof raw[k] !== 'boolean')
+    || ['sprint', 'jump', 'crouch', 'ads', 'reload', 'carry', 'suppress'].some(k => raw[k] !== undefined && typeof raw[k] !== 'boolean')
     || (raw.weapon !== 'cannon' && raw.weapon !== 'mortar' && !isInfantryWeapon(raw.weapon))
     || (raw.aimDistance !== undefined && (
       typeof raw.aimDistance !== 'number' || !Number.isFinite(raw.aimDistance)
@@ -87,6 +91,8 @@ export function normalizeOnlineInput(value: unknown): OnlineInput | null {
     ...(raw.ads === true ? { ads: true } : {}),
     ...(raw.crouch === true ? { crouch: true } : {}),
     ...(raw.jump === true ? { jump: true } : {}),
+    ...(raw.carry === true ? { carry: true } : {}),
+    ...(raw.suppress === true ? { suppress: true } : {}),
     ...(raw.reload === true ? { reload: true } : {}),
     ...(raw.aimDistance !== undefined ? { aimDistance: raw.aimDistance as number } : {}),
   };
@@ -110,15 +116,16 @@ function liveGeometry(arenaId: ArenaId, buildings: readonly OnlineBuilding[], hi
 /** The exact same topology/ramp rules are shared by prediction and the server. */
 export function predictOnlineMovement(
   player: OnlinePlayer, input: OnlineInput, buildings: OnlineBuilding[], arenaId: ArenaId, dt: number,
-  hideouts = false,
+  hideouts = false, cars?: OnlineSnapshot['cars'],
 ): OnlinePlayer {
   const next = { ...player, yaw: input.yaw, pitch: input.pitch, weapon: input.weapon };
   if (!Number.isFinite(dt) || dt <= 0 || player.lives <= 0) return next;
   const { obstacles, ramps } = liveGeometry(arenaId, buildings, hideouts);
   const arena = ARENA_CONFIGS[arenaId];
   const magnitude = Math.max(1, Math.hypot(input.moveX, input.moveZ));
-  const speed = player.infantry ? infantrySpeed(input)
-    : arenaId === 'delhi' && input.sprint ? DELHI_SPRINT_SPEED : ONLINE_MOVE_SPEED;
+  const speed = (player.infantry ? infantrySpeed(input)
+    : arenaId === 'delhi' && input.sprint ? DELHI_SPRINT_SPEED : ONLINE_MOVE_SPEED)
+    * (input.sprint ? Math.min(2, player.boost ?? 1) : 1);
   const radius = player.infantry ? INFANTRY.radius : TANK_RADIUS;
   const vx = input.moveX / magnitude * speed;
   const vz = input.moveZ / magnitude * speed;
@@ -139,6 +146,7 @@ export function predictOnlineMovement(
       target[axis] += (axis === 'x' ? vx : vz) * step;
       if (arenaId === 'delhi') {
         if (Math.abs(target[axis]) <= DELHI_LIMIT - radius
+          && (!player.infantry || !carBlocksStep(cars, next, target))
           && !tankPositionBlocked(target, DELHI_WATER, radius)
           && !tankPositionBlocked(target, obstacles, radius)) next[axis] = target[axis];
         continue;
@@ -263,10 +271,11 @@ export class OnlineSimulation {
   private readonly breachProgress = new Map<number, BreachProgress[]>();
   private readonly rematch = new Set<PlayerId>();
 
-  constructor(code: string, arenaId: ArenaId = 'city-island', squad = false, infantry = false) {
+  constructor(code: string, arenaId: ArenaId = 'city-island', squad = false, infantry = false, generation?: number) {
     this.state = {
       v: 1, code, arenaId, phase: 'waiting', tick: 0, time: 0, round: 1,
       ...(squad && arenaId === 'delhi' ? { squad: true } : {}),
+      ...(generation && arenaId === 'delhi' ? { operation: true, generation } : {}),
       ...(infantry && arenaId === 'delhi' ? { infantry: true } : {}),
       countdown: 0, winner: null, players: [], projectiles: [], smokes: [],
       buildings: this.createBuildings(arenaId), events: [],
@@ -284,7 +293,7 @@ export class OnlineSimulation {
     const side = id === 'p1' ? 1 : -1;
     const infantry = this.state.infantry;
     const [x, z] = infantry
-      ? INFANTRY_SPAWNS[id]
+      ? INFANTRY_SPAWNS[id] ?? INFANTRY_SPAWNS.p2
       : SQUAD_SPAWNS[id] ?? [spawnX * side, spawnZ * side];
     const yaw = this.state.arenaId === 'delhi' ? (id === 'p1' ? 0 : Math.PI) : Math.atan2(x, z);
     return {
@@ -297,8 +306,13 @@ export class OnlineSimulation {
     };
   }
 
+  private get seats() {
+    if (!this.state.squad) return 2;
+    return this.state.operation ? 8 + (this.state.generation ?? 1) : SQUAD_IDS.length;
+  }
+
   join(id: PlayerId, name: string): void {
-    if (!SQUAD_IDS.includes(id) || (!this.state.squad && id !== 'p1' && id !== 'p2')) return;
+    if (!/^p[1-9]\d*$/.test(id) || Number(id.slice(1)) > this.seats) return;
     const existing = this.state.players.find((p) => p.id === id);
     if (existing) {
       existing.name = cleanPlayerName(name);
@@ -306,7 +320,7 @@ export class OnlineSimulation {
       return;
     }
     this.state.players.push(this.createPlayer(id, name));
-    this.state.players.sort((a, b) => a.id.localeCompare(b.id));
+    this.state.players.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
   }
 
   setConnected(id: PlayerId, connected: boolean): void {
@@ -339,9 +353,10 @@ export class OnlineSimulation {
   }
 
   private maybeCountdown() {
-    if (this.state.players.length !== (this.state.squad ? SQUAD_IDS.length : 2)
+    if (this.state.players.length !== this.seats
       || !this.state.players.every((p) => p.connected && p.ready)) return;
     if (this.state.phase !== 'waiting' && this.state.phase !== 'paused') return;
+    if (this.state.operation && !this.started) deployOperation(this.state);
     this.state.phase = 'countdown';
     this.state.countdown = ONLINE_DEPLOYMENT_SECONDS;
     delete this.state.reason;
@@ -390,6 +405,7 @@ export class OnlineSimulation {
     const input = normalizeOnlineInput(value);
     if (!player?.connected || !input || input.seq <= player.ack || this.state.phase === 'finished') return false;
     if (!!this.state.infantry !== isInfantryWeapon(input.weapon)) return false;
+    if (input.weapon === 'bazooka' && !this.state.operation) return false;
     const previous = this.inputs.get(id);
     player.ack = input.seq;
     this.inputs.set(id, {
@@ -401,6 +417,8 @@ export class OnlineSimulation {
       pendingSmoke: previous?.pendingSmoke ?? (input.smoke && !previous?.value.smoke ? input : undefined),
       pendingFlash: previous?.pendingFlash ?? (input.flash && !previous?.value.flash ? input : undefined),
       pendingJump: previous?.pendingJump || (!!input.jump && !previous?.value.jump),
+      pendingCarry: previous?.pendingCarry || (!!input.carry && !previous?.value.carry),
+      pendingSuppress: previous?.pendingSuppress || (!!input.suppress && !previous?.value.suppress),
       pendingReload: previous?.pendingReload || (!!input.reload && !previous?.value.reload),
     });
     return true;
@@ -434,6 +452,7 @@ export class OnlineSimulation {
   private fixedStep() {
     this.state.tick += 1;
     this.state.time += FIXED_STEP;
+    if (this.state.cars && (this.state.phase === 'countdown' || this.state.phase === 'playing')) moveStreetCars(this.state, FIXED_STEP);
     if (this.state.phase === 'countdown') {
       this.state.countdown = Math.max(0, this.state.countdown - FIXED_STEP);
       if (this.state.countdown < EPSILON) {
@@ -457,7 +476,13 @@ export class OnlineSimulation {
         input.weapon = usableWeapon(player.infantry, input.weapon);
         if (input.weapon === 'knife') input.ads = input.reload = false;
       }
-      const fireInput = fresh ? received.pendingFire ?? (input.fire ? input : undefined) : undefined;
+      const fireInput = fresh ? received.pendingFire ?? (input.fire && received.value.weapon !== 'bazooka' ? input : undefined) : undefined;
+      if (fresh && this.state.operation && player.id === 'p1' && player.infantry && player.lives) {
+        if (received.pendingCarry) {
+          this.state.carrying = this.state.carrying ? undefined : reachableBody(this.state, player);
+        }
+        if (received.pendingSuppress) player.infantry.suppressed = !player.infantry.suppressed;
+      }
       const smokeInput = fresh ? received.pendingSmoke ?? (input.smoke && !received.smokeHeld ? input : undefined) : undefined;
       const flashInput = fresh ? received.pendingFlash ?? (input.flash && !received.flashHeld ? input : undefined) : undefined;
       if (received) {
@@ -465,11 +490,16 @@ export class OnlineSimulation {
         // tick latch, never a deferred attack queue that fires after release.
         received.pendingFire = received.pendingSmoke = received.pendingFlash = undefined;
         received.pendingJump = received.pendingReload = false;
+        received.pendingCarry = received.pendingSuppress = false;
         received.smokeHeld = input.smoke;
         received.flashHeld = input.flash;
       }
-      return { player, input, fireInput, smokeInput, flashInput,
-        next: predictOnlineMovement(player, input, this.state.buildings, this.state.arenaId, FIXED_STEP, hasHideouts(this.state)) };
+      // Carry a fraction of a tick into the next held shot. Otherwise 30 Hz
+      // rounds a 95 ms AK interval back up to 100 ms for several generations.
+      const residual = fireInput && (player.boost ?? 1) > 1 && player.cannonCooldown > EPSILON
+        ? Math.min(0, player.cannonCooldown - FIXED_STEP) : 0;
+      return { player, input, fireInput, smokeInput, flashInput, residual,
+        next: predictOnlineMovement(player, input, this.state.buildings, this.state.arenaId, FIXED_STEP, hasHideouts(this.state), this.state.cars) };
     });
     for (let i = 0; i < movement.length; i++) for (let j = i + 1; j < movement.length; j++) {
       const a = movement[i], b = movement[j];
@@ -494,26 +524,35 @@ export class OnlineSimulation {
       if (player.infantry && isInfantryWeapon(player.weapon)) {
         advanceFirearm(player.infantry, player.weapon, !!input.reload, FIXED_STEP);
       } else if (player.mortarAmmo < 3) {
-        player.mortarReload = Math.max(0, player.mortarReload - FIXED_STEP);
+        player.mortarReload = Math.max(0, player.mortarReload - FIXED_STEP * (player.boost ?? 1));
         if (player.mortarReload <= EPSILON) {
           player.mortarAmmo += 1;
           player.mortarReload = player.mortarAmmo < 3 ? ONLINE_MORTAR_RELOAD : 0;
         }
       }
     }
-    for (const { player, fireInput, smokeInput, flashInput } of movement) {
+    const body = this.state.carrying && this.state.players.find(p => p.id === this.state.carrying);
+    if (body) Object.assign(body, { x: this.state.players[0].x, z: this.state.players[0].z, y: 0 });
+    for (const { player, fireInput, smokeInput, flashInput, residual } of movement) {
       if (player.lives <= 0 || player.blind > 0) continue;
       if (fireInput) {
         if (player.infantry && isInfantryWeapon(fireInput.weapon) && player.cannonCooldown <= EPSILON) {
           const weapon = usableWeapon(player.infantry, fireInput.weapon);
           if (weapon === player.weapon) {
-            const hit = isFirearm(weapon) ? this.fireBullet(player, fireInput, weapon) : this.slash(player, fireInput);
-            if (hit) hits.push(hit);
+            if (weapon === 'bazooka') {
+              player.infantry.rockets = (player.infantry.rockets ?? 1) - 1;
+              player.cannonCooldown = 1.2;
+              this.launch(player, weapon, fireInput);
+            } else {
+              const hit = isFirearm(weapon) ? this.fireBullet(player, fireInput, weapon) : this.slash(player, fireInput);
+              if (hit) hits.push(hit);
+              if (isFirearm(weapon) && player.cannonCooldown) player.cannonCooldown = Math.max(FIXED_STEP, player.cannonCooldown + residual);
+            }
             player.weapon = usableWeapon(player.infantry, weapon);
             if (player.weapon === 'knife') player.infantry.ads = false;
           }
         } else if (fireInput.weapon === 'cannon' && player.cannonCooldown <= EPSILON) {
-          player.cannonCooldown = ONLINE_CANNON_INTERVAL;
+          player.cannonCooldown = Math.max(FIXED_STEP, ONLINE_CANNON_INTERVAL / (player.boost ?? 1) + residual);
           this.launch(player, 'cannon', fireInput);
         } else if (fireInput.weapon === 'mortar' && player.mortarCooldown <= EPSILON && player.mortarAmmo > 0) {
           player.mortarCooldown = ONLINE_MORTAR_INTERVAL;
@@ -587,8 +626,10 @@ export class OnlineSimulation {
     const { from, to } = fireRay(player, kit, weapon, input);
     const hit = this.firstCollision(from, to, player.id);
     const at = hit ? lerpPoint(from, to, hit.t) : to;
-    this.event('shot', from, { owner: player.id, weapon, end: at });
+    this.event('shot', from, { owner: player.id, weapon, end: at,
+      ...(kit.suppressed && weapon === 'rifle' ? { suppressed: true } : {}) });
     if (!hit) return;
+    if (hit.car !== undefined) damageCar(this.state, hit.car, at);
     if (!hit.player) {
       this.event('impact', at, { owner: player.id, weapon });
       return;
@@ -610,11 +651,13 @@ export class OnlineSimulation {
     const direction = cannonDirectionForAngles(input.yaw, input.pitch);
     let vx: number; let vy: number; let vz: number;
     let muzzle: Point3;
-    if (kind === 'cannon') {
-      vx = direction.x * ONLINE_CANNON_SPEED;
-      vy = direction.y * ONLINE_CANNON_SPEED;
-      vz = direction.z * ONLINE_CANNON_SPEED;
-      muzzle = { x: origin.x + direction.x * 2.25, y: origin.y + direction.y * 2.25, z: origin.z + direction.z * 2.25 };
+    if (kind === 'cannon' || kind === 'bazooka') {
+      const speed = (kind === 'bazooka' ? 68 : ONLINE_CANNON_SPEED) * (player.boost ?? 1);
+      vx = direction.x * speed;
+      vy = direction.y * speed;
+      vz = direction.z * speed;
+      muzzle = kind === 'bazooka' ? origin :
+        { x: origin.x + direction.x * 2.25, y: origin.y + direction.y * 2.25, z: origin.z + direction.z * 2.25 };
     } else {
       const elevation = kind === 'mortar' && input.aimDistance === undefined
         ? clamp(input.pitch, 0, Math.PI / 2) : Math.PI / 4;
@@ -652,6 +695,8 @@ export class OnlineSimulation {
       { building: obstacle.id },
     );
     for (const ramp of ramps) consider(rampIntersection(from, to, ramp));
+    const car = carHit(this.state.cars, from, to);
+    if (car) consider(car.t, { car: car.car });
     if (hitTanks) for (const player of this.state.players) {
       if (this.state.squad && owner !== 'p1' && player.id !== 'p1') continue;
       if (player.id === owner || player.lives <= 0) continue;
@@ -668,7 +713,7 @@ export class OnlineSimulation {
     for (const projectile of this.state.projectiles) {
       projectile.life -= FIXED_STEP;
       const from = { x: projectile.x, y: projectile.y, z: projectile.z };
-      const gravity = projectile.kind === 'cannon' ? 0 : GRAVITY;
+      const gravity = projectile.kind === 'cannon' || projectile.kind === 'bazooka' ? 0 : GRAVITY;
       const to = {
         x: from.x + projectile.vx * FIXED_STEP,
         y: from.y + projectile.vy * FIXED_STEP - gravity * FIXED_STEP * FIXED_STEP / 2,
@@ -692,6 +737,28 @@ export class OnlineSimulation {
     // Nudge outside the struck surface so cover protects the far side, not the blast side.
     const blast = lerpPoint(from, to, Math.max(0, collision.t - (length ? 0.025 / length : 0)));
     blast.y = Math.max(0.08, blast.y);
+    if (collision.car !== undefined && projectile.kind !== 'smoke' && projectile.kind !== 'flash') {
+      damageCar(this.state, collision.car, point, true);
+    }
+    if (projectile.kind === 'bazooka') {
+      const owner = projectile.owner;
+      if (collision.building !== undefined && collision.building < 0) {
+        const site = DELHI_HIDEOUTS.find(h => h.walls.some(w => w.id === collision.building));
+        for (const wall of site?.walls ?? []) {
+          this.state.buildings.push({ id: wall.id, health: 0, maxHealth: 1, destroyed: true, breaches: [] });
+        }
+      }
+      this.event('blast', point, { owner, weapon: 'bazooka' });
+      const walls = delhiWalls(this.state.buildings, true);
+      for (const p of this.state.players) {
+        if (p.id === owner || !p.lives) continue;
+        const d = Math.hypot(p.x - blast.x, p.z - blast.z, p.y + 1 - blast.y);
+        if (collision.player === p.id || (d < 8 && !this.blocked(blast, p, walls))) {
+          this.hurt(p.id, collision.player === p.id ? 150 : Math.ceil((8 - d) * 22), owner, point, false, 'bazooka');
+        }
+      }
+      return;
+    }
     if (projectile.kind === 'cannon') {
       this.event('impact', point, { owner: projectile.owner, weapon: 'cannon' });
       if (collision.player) this.hurt(collision.player, 1, projectile.owner, point);
@@ -778,7 +845,7 @@ export class OnlineSimulation {
   private checkWinner() {
     const dead = this.state.players.filter((p) => p.lives <= 0);
     if (!dead.length) return;
-    if (this.state.squad && this.state.players[0].lives > 0 && dead.length < SQUAD_IDS.length - 1) return;
+    if (this.state.squad && this.state.players[0].lives > 0 && dead.length < this.state.players.length - 1) return;
     this.state.phase = 'finished';
     this.state.winner = this.state.players.find((p) => p.lives > 0)?.id ?? null;
     this.state.players.forEach((p) => { p.ready = false; });

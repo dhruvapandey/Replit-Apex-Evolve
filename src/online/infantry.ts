@@ -22,7 +22,7 @@ export function isFirearm(weapon: unknown): weapon is Firearm {
 }
 
 export function isInfantryWeapon(weapon: unknown): weapon is InfantryWeapon {
-  return isFirearm(weapon) || weapon === 'knife';
+  return isFirearm(weapon) || weapon === 'knife' || weapon === 'bazooka';
 }
 
 // A room on the previous server sends neither reserve. It still accepts only guns.
@@ -31,13 +31,17 @@ export function hasKnife(kit: InfantryState) {
 }
 
 export function usableWeapon(kit: InfantryState, preferred: InfantryWeapon): InfantryWeapon {
+  if (preferred === 'bazooka') {
+    if (kit.rockets) return preferred;
+    preferred = 'rifle';
+  }
   if (!hasKnife(kit)) return preferred === 'knife' ? 'rifle' : preferred;
   if (preferred === 'knife' || kit[preferred] || kit[`${preferred}Reserve`]) return preferred;
   const other = preferred === 'rifle' ? 'pistol' : 'rifle';
   return kit[other] || kit[`${other}Reserve`] ? other : 'knife';
 }
 
-const loadout = ['rifle', 'pistol', 'knife'] as const;
+const loadout = ['rifle', 'pistol', 'knife', 'bazooka'] as const;
 export function cycleWeapon(kit: InfantryState, current: InfantryWeapon): InfantryWeapon {
   const start = loadout.indexOf(current);
   for (let i = 1; i < loadout.length; i++) {
@@ -69,9 +73,9 @@ export function infantryStep(player: OnlinePlayer, dt: number, jump: boolean) {
 /** Switching cancels a reload; only the completed reload spends reserves. */
 export function advanceFirearm(kit: InfantryState, weapon: InfantryWeapon, reload: boolean, dt: number) {
   kit.bloom = Math.max(0, kit.bloom - dt * 1.65);
-  if (weapon === 'knife') {
+  if (!isFirearm(weapon)) {
     kit.reload = 0;
-    kit.ads = false;
+    if (weapon === 'knife') kit.ads = false;
     return;
   }
   const reserve = `${weapon}Reserve` as const;
@@ -92,13 +96,13 @@ export function advanceFirearm(kit: InfantryState, weapon: InfantryWeapon, reloa
 /** A settled first shot follows the reticle. Longer bursts climb and drift.
  * The pattern depends only on authority state; players never send a hit result. */
 export function fireRay(player: OnlinePlayer, kit: InfantryState, weapon: Firearm, input: OnlineInput) {
-  const sway = kit.bloom * (kit.ads ? 0.006 : 0.018) * (kit.crouch ? 0.65 : 1);
+  const sway = kit.bloom * (kit.ads ? 0.006 : 0.018) * (kit.crouch ? 0.65 : 1) / (player.boost ?? 1);
   const phase = kit[weapon] * 2.4;
   const direction = cannonDirectionForAngles(input.yaw + Math.sin(phase) * sway,
     input.pitch + (0.62 + 0.45 * Math.cos(phase)) * sway);
   kit.bloom = Math.min(1, kit.bloom + (weapon === 'rifle' ? 0.33 : 0.39));
   kit[weapon]--;
-  player.cannonCooldown = INFANTRY[weapon].interval;
+  player.cannonCooldown = INFANTRY[weapon].interval / (player.boost ?? 1);
   const from = { x: player.x, y: player.y + eyeHeight(player), z: player.z };
   const to: Point3 = {
     x: from.x + direction.x * 510, y: from.y + direction.y * 510, z: from.z + direction.z * 510,

@@ -10,6 +10,7 @@ export type InfantryPose = {
   /** Remaining seconds of impaired vision for the street model. */
   blind?: number;
   smoked?: number;
+  suppressed?: boolean;
   slash?: number;
   ads: number;
   crouch: number;
@@ -51,6 +52,75 @@ function bake(parts: ArmorBatch, material: THREE.Material, parent: THREE.Object3
   const mesh = new THREE.Mesh(parts.finish(), material);
   parent.add(mesh);
   return mesh;
+}
+
+export function suppressor(b: ArmorBatch, [x, y, z]: Point, detailed = false) {
+  const sections = detailed ? 24 : 10;
+  b.drum(BLACK, [x, y, z - 78], 25, 195, 'z', sections);
+  b.drum(STEEL, [x, y, z - 5], 28, 30, 'z', sections);
+  b.drum(INSET, [x, y, z - 176], 10, 2, 'z', sections);
+  if (!detailed) return;
+  for (const dz of [4, 16, 37, 141, 163]) {
+    b.drum(dz === 16 ? EDGE : STEEL, [x, y, z - dz], 26.5, 5, 'z', sections);
+  }
+  for (let i = 0; i < 10; i++) {
+    const theta = i * Math.PI / 5;
+    b.box(0x282a29, [x + 25 * Math.cos(theta), y + 25 * Math.sin(theta), z - 88],
+      [2, 9, 89], [0, 0, theta]);
+  }
+}
+
+/** Offset sight leaves the street visible past the shoulder tube. The two
+ * apertures and the reticle line up at x - 103, y + 44 while aiming. */
+export function launcher(b: ArmorBatch, [x, y, z]: Point, detailed = false) {
+  const olive = 0x606540, enamel = 0xe3ae38;
+  const tube = (color: number, at: number, radius: number, length: number) =>
+    b.drum(color, [x, y, z + at], radius, length, 'z', detailed ? 36 : 12);
+  tube(olive, -28, 61, 996);
+  tube(BLACK, -502, 73, 65);
+  tube(INSET, -535, 56, 3);
+  tube(enamel, -445, 62, 22);
+  tube(enamel, -423, 62, 7);
+  tube(0x3f422f, 175, 68, 255);
+  tube(BLACK, 441, 76, 84);
+  tube(STEEL, 481, 81, 14);
+  tube(INSET, 489, 65, 5);
+  for (const at of [-344, -79, 37]) tube(BLACK, at, 66, 22);
+  b.box(BLACK, [x, y - 88, z], [44, 136, 53], [-0.22, 0, 0], 9);
+  b.box(BLACK, [x - 33, y - 58, z - 288], [53, 57, 152], undefined, 9);
+  b.box(STEEL, [x - 67, y - 5, z - 82], [68, 26, 75]);
+  b.box(BLACK, [x - 103, y + 1, z - 82], [102, 18, 64], undefined, 4);
+  for (const side of SIDES) {
+    b.box(STEEL, [x - 103 + side * 40, y + 44, z - 82], [8, 83, 26], undefined, 3);
+  }
+  b.box(STEEL, [x - 103, y + 84, z - 82], [86, 8, 26], undefined, 3);
+  if (!detailed) return;
+  // Ribbed rubber shoulder pad, safety band and inset access panel.
+  for (let i = 0; i < 10; i++) tube(0x35382c, 58 + 25 * i, 70, 12);
+  for (const at of [-518, -479, -334, -88, 28]) tube(EDGE, at, at < -400 ? 74 : 67, 4);
+  b.box(0x484933, [x - 48, y + 29, z - 210], [21, 69, 172], [0, 0, -0.65], 6);
+  b.box(BLACK, [x - 57, y + 35, z - 210], [3, 57, 130], [0, 0, -0.65]);
+  for (let i = 0; i < 7; i++) {
+    b.box(0x34372c, [x - 58, y + 36, z - 157 - i * 17], [4, 56, 7], [0, 0, -0.65]);
+  }
+  b.box(BLACK, [x, y + 58, z - 15], [54, 17, 179], undefined, 5);
+  b.box(0x636653, [x, y + 66, z - 15], [45, 8, 135], undefined, 3);
+  b.box(enamel, [x, y + 70, z - 30], [31, 2, 53]);
+  for (let i = 0; i < 5; i++) b.box(BLACK, [x, y + 72, z - 47 + 7 * i], [23, 1, 2 + i % 2]);
+  b.drum(STEEL, [x, y + 73, z + 24], 14, 9, 'y');
+  b.drum(INSET, [x, y + 78, z + 24], 9, 2, 'y', 6);
+  // Traverse knob and front post with a paired aiming chevron.
+  b.drum(BLACK, [x - 157, y + 22, z - 82], 22, 24, 'x', 24);
+  b.drum(EDGE, [x - 167, y + 22, z - 82], 23, 4, 'x', 24);
+  b.box(STEEL, [x - 72, y - 16, z - 344], [74, 19, 18]);
+  b.box(BLACK, [x - 103, y + 7, z - 344], [5, 43, 8]);
+  for (const s of SIDES) {
+    b.rail(enamel, [x - 103, y + 38, z - 344], [x - 103 + s * 9, y + 27, z - 344], 1.5);
+    b.box(IVORY, [x - 103 + s * 40, y + 44, z - 68], [6, 2, 1]);
+    for (const h of [13, 72]) {
+      b.drum(BLACK, [x - 103 + s * 40, y + h, z - 69], 3, 3, 'z', 6);
+    }
+  }
 }
 
 /** Longitudinal, wavy grain on both the top and sides of the furniture. */
@@ -284,6 +354,13 @@ function supportHand(material: THREE.Material, parent: THREE.Group) {
 function makeWeapon(sidearm: boolean, metal: THREE.Material, cloth: THREE.Material) {
   const root = new THREE.Group();
   const { action, mag } = sidearm ? pistol(root, metal) : rifle(root, metal);
+  let silencer: THREE.Mesh | undefined;
+  if (!sidearm) {
+    const cap = new ArmorBatch();
+    suppressor(cap, [0, 0, -652], true);
+    silencer = bake(cap, metal, root);
+    silencer.name = 'AK suppressor';
+  }
   const flash = muzzleFlash();
   flash.position.z = sidearm ? -232 : -652;
   root.add(flash);
@@ -298,7 +375,7 @@ function makeWeapon(sidearm: boolean, metal: THREE.Material, cloth: THREE.Materi
   const elbow = new THREE.Vector3(-290, -260, 12);
   const direction = new THREE.Vector3();
   const back = new THREE.Vector3(0, 0, 1);
-  function animate({ reload, recoil, time }: InfantryPose) {
+  function animate({ reload, recoil, time, suppressed }: InfantryPose) {
     const reach = smoothstep(reload, 0, 0.18) - smoothstep(reload, 0.69, 0.92);
     const drop = smoothstep(reload, 0.18, 0.4) - smoothstep(reload, 0.46, 0.68);
     const pull = smoothstep(reload, 0.72, 0.8) - smoothstep(reload, 0.8, 0.88);
@@ -319,11 +396,32 @@ function makeWeapon(sidearm: boolean, metal: THREE.Material, cloth: THREE.Materi
     direction.subVectors(elbow, left.position);
     left.scale.z = Math.max(1, direction.length() / 320);
     left.quaternion.setFromUnitVectors(back, direction.normalize());
-    flash.visible = recoil > 0.7;
+    if (silencer) silencer.visible = !!suppressed;
+    flash.visible = recoil > 0.7 && !silencer?.visible;
     flash.rotation.z = time * 65;
     flash.scale.setScalar(0.76 + 0.22 * Math.sin(time * 48));
   }
   return { root, animate };
+}
+
+function makeLauncher(metal: THREE.Material, cloth: THREE.Material) {
+  const root = new THREE.Group();
+  root.name = 'Bazooka';
+  const tube = new ArmorBatch();
+  launcher(tube, [0, 0, 0], true);
+  bake(tube, metal, root);
+  const flash = muzzleFlash();
+  flash.position.z = -539;
+  flash.scale.setScalar(2);
+  root.add(flash);
+  triggerHand(cloth, root);
+  supportHand(cloth, root).position.set(-43, -44, -277);
+  const left = forearm(cloth, root), right = forearm(cloth, root);
+  left.position.set(-106, -83, -245);
+  left.rotation.set(0.51, -0.55, 0);
+  right.position.set(60, -104, 20);
+  right.rotation.set(0.56, 0.47, 0);
+  return { root, flash };
 }
 
 function makeKnife(metal: THREE.Material, cloth: THREE.Material) {
@@ -398,7 +496,8 @@ export function createViewWeapon() {
   const longGun = makeWeapon(false, metal, cloth);
   const sidearm = makeWeapon(true, metal, cloth);
   const knife = makeKnife(metal, cloth);
-  group.add(longGun.root, sidearm.root, knife.root);
+  const rocket = makeLauncher(metal, cloth);
+  group.add(longGun.root, sidearm.root, knife.root, rocket.root);
 
   function update(pose: InfantryPose) {
     const { time, ads, movement, recoil, reload, crouch } = pose;
@@ -407,6 +506,7 @@ export function createViewWeapon() {
     sidearm.root.visible = small;
     longGun.root.visible = pose.weapon === 'rifle';
     knife.root.visible = pose.weapon === 'knife';
+    rocket.root.visible = pose.weapon === 'bazooka';
     const cycle = time * 11;
     const loading = smoothstep(reload, 0, 0.2) - smoothstep(reload, 0.71, 1);
     const hip = 1 - ads;
@@ -415,6 +515,18 @@ export function createViewWeapon() {
     const rise = (movement * Math.cos(2 * cycle) * 6 + Math.sin(time * 2.4) * 2) * hip;
     const kick = recoil * (small ? 1.4 : 1) * (1 - 0.64 * ads);
     group.scale.setScalar(0.001);
+    if (rocket.root.visible) {
+      group.position.set(
+        (lerp(213, 103, ads) + 12 * sway) * 0.001,
+        (lerp(-162, -44, ads) + rise - 42 * run + 11 * kick) * 0.001,
+        (lerp(-307, -231, ads) + 58 * kick) * 0.001,
+      );
+      group.rotation.set(0.05 * hip + kick * 0.12 - run * 0.21,
+        0.14 * hip + run * 0.18, -0.035 * hip + sway * 0.03 + run * 0.12, 'YXZ');
+      rocket.flash.visible = recoil > 0.7;
+      rocket.flash.rotation.z = time * 37;
+      return;
+    }
     if (knife.root.visible) {
       group.position.set(0, 0, 0);
       group.rotation.set(0, 0, 0);

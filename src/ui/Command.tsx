@@ -52,12 +52,12 @@ const infantryTouchControls = [
 type Mode = 'solo' | 'squad' | 'online';
 const tankBrief = {
   solo: 'Five hits decide the duel. Face a different specialist each round. Win to evolve the rivals, lose for an easier retry.',
-  squad: 'Five lives. One hit per enemy. One tank hunts you, four guard their sectors. Watch for mortar fire. Win to evolve the squad, lose for an easier retry.',
+  squad: 'Eight tanks, one hit each. Watch for hunters and mortar fire. Win to earn upgrades and face one more tank. Lose for an easier retry.',
   online: 'Invite a friend to a private Delhi duel. You each have five lives. Radar updates every four seconds.',
 };
 const infantryBrief = {
-  solo: 'One rival, 100 HP each. Use the hideouts. Win to face a stronger generation, lose for an easier retry against a different specialist.',
-  squad: 'Move left for cover. Scout and Flanker hunt in turn. Find the three guards. Move after a kill: fallen enemies can give your position away.',
+  solo: 'Face a new specialist each round. Read their vision cone, break cover with a rocket and win to upgrade your kit.',
+  squad: 'Eight rivals. Hide bodies before a patrol sounds the alarm. Each win adds one enemy, more ammo and supplies. Rockets destroy hideouts.',
   online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47, a P9 and a knife. Radar scans every four seconds.',
 };
 type Props = {
@@ -128,7 +128,7 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
       <p aria-live="polite">{(infantry ? infantryBrief : tankBrief)[mode]}</p>
       <div className="choose-mode" role="group" aria-label="Duel mode">
         <button aria-pressed={mode === 'solo'} onClick={() => choose('solo')}><Bot/>AI duel</button>
-        <button aria-pressed={mode === 'squad'} onClick={() => choose('squad')}><Layers/>Evolve 1v5</button>
+        <button aria-pressed={mode === 'squad'} onClick={() => choose('squad')}><Layers/>Evolve 1v8</button>
         <button aria-pressed={mode === 'online'} onClick={() => choose('online')}><Users/>Online 1v1</button>
       </div>
       <button className="deploy" onClick={() => enter(mode)}><ChevronsRight/>{mode === 'online' ? 'Enter lobby' : 'Deploy'}{!touch && <kbd>Enter <CornerDownLeft/></kbd>}</button>
@@ -145,12 +145,17 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
         <h2>{panel === 'map' ? 'Tactical map' : panel === 'settings' ? 'Settings' : infantry ? 'Infantry controls' : 'Tank controls'}</h2>
         {panel === 'map' ? <>
           <CityMap expanded previewInfantry={infantry} previewSquad={mode === 'squad'} previewDuel={mode === 'solo'}/>
-          <p>{mode === 'squad' ? 'The white ring marks the hunter. ' : 'Three bridges connect the riverbanks. '}
+          <p>{mode !== 'online' ? 'Starting positions are randomized. Cones show enemy sight. ' : 'Three bridges connect the riverbanks. '}
             {infantry && mode !== 'online' && <span className="city-cover">Teal brackets mark hideouts. The open side faces the entrance. </span>}
-            {mode === 'squad' && !infantry && 'The other four guard their sectors. '}
-            Radar updates every four seconds. {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
+            {mode === 'squad' && 'White rings mark hunters. '}
+            {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
         </> : panel === 'controls' ? <div className="key-list">
           {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>{hint}</div>)}
+          {infantry && mode !== 'online' && <>
+            <div><kbd>{touch ? 'Weapon' : '4'}</kbd>Bazooka · destroy a hideout</div>
+            <div><kbd>{touch ? 'AK' : 'B'}</kbd>Toggle suppressor</div>
+            {mode === 'squad' && <div><kbd>{touch ? 'Carry' : 'G'}</kbd>Carry / drop a nearby body</div>}
+          </>}
         </div> : <div className="key-list">
           <label>Game audio<button onClick={toggleSound}>{settings.muted ? 'OFF' : 'ON'}</button></label>
           <label>{touch ? 'Aim' : 'Mouse'} sensitivity · {Math.round(settings.sensitivity * 100)}%

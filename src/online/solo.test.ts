@@ -4,7 +4,7 @@ import { startSolo } from './solo';
 import { createDelhiSquad, DELHI_SQUAD } from './delhiSquad';
 import { OnlineSimulation } from './simulation';
 import { enemyGenomeBudget, MAX_COMBAT_GENE_BUDGET } from '../game/enemyEvolution';
-import { activeHunter, duelRotation, HUNTER_ORDER } from './squadRoles';
+import { activeHunter, duelRotation, HUNTER_ORDER, operationRoster } from './squadRoles';
 import { hasHideouts } from '../game/delhiHideouts';
 
 afterEach(() => {
@@ -24,6 +24,7 @@ it('waits for control, pauses the bot and radar during map use, then resets on r
     vi.advanceTimersByTime(4200);
     expect(state.phase).toBe('playing');
     const initial = state.tick;
+    const deployment = state.players.map(p => [p.x, p.z]);
     vi.advanceTimersByTime(4000);
     expect(state.tick).toBe(initial);
     session.setActive(true);
@@ -44,7 +45,7 @@ it('waits for control, pauses the bot and radar during map use, then resets on r
     expect(state.players.map(player => player.lives)).toEqual([5, 5]);
     vi.advanceTimersByTime(5000);
     expect(state.phase).toBe('playing');
-    expect(state.players.map(player => player.z)).toEqual([136, -136]);
+    state.players.forEach((p, i) => expect([p.x, p.z]).not.toEqual(deployment[i]));
   } finally {
     session.leave();
   }
@@ -60,16 +61,19 @@ it.each([false, true])('keeps guards back and retries a loss at reduced power (i
   const session = startSolo(connection => { state = connection.snapshot!; }, true, infantry);
   try {
     expect(state).toMatchObject({ squad: true, generation: 1, retries: 0, squadHunter: 'p3', squadPower: 1 });
-    expect(state.players.map(player => player.name)).toEqual(['You', ...DELHI_SQUAD.map(member => member.name)]);
+    expect(state.players.map(player => player.name)).toEqual(['You', ...operationRoster(1).map(member => member.name)]);
     const start = state.players.map(player => [player.x, player.z]);
-    const lives = infantry ? [100, 55, 55, 55, 55, 55] : [5, 1, 1, 1, 1, 1];
+    const lives = [infantry ? 100 : 5, ...Array(8).fill(infantry ? 55 : 1)];
     expect(state.players.map(player => player.lives)).toEqual(lives);
     session.setActive(true);
     vi.advanceTimersByTime(8000);
     expect(state.phase).toBe('playing');
     const displacement = state.players.map((p, i) => Math.hypot(p.x - start[i][0], p.z - start[i][1]));
     expect(displacement[2]).toBeGreaterThan(12);
-    for (const i of [1, 3, 4, 5]) expect(displacement[i]).toBeLessThan(30);
+    expect(state.hunters).toHaveLength(2);
+    state.players.forEach((p, i) => {
+      if (!state.hunters!.includes(p.id)) expect(displacement[i]).toBeLessThan(30);
+    });
     vi.advanceTimersByTime(90000);
     expect(state.phase).toBe('finished');
     expect(state.squadLeader?.hits).toBeGreaterThan(0);
@@ -78,7 +82,7 @@ it.each([false, true])('keeps guards back and retries a loss at reduced power (i
     expect(state.squadLeader).toBeUndefined();
     expect(state.phase).toBe('countdown');
     expect(state.players.map(player => player.lives)).toEqual(lives);
-    expect(state.players.map(player => [player.x, player.z])).toEqual(start);
+    state.players.forEach((p, i) => expect([p.x, p.z]).not.toEqual(start[i]));
   } finally {
     session.leave();
   }
@@ -217,7 +221,7 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
       session.rematch();
       if (!squad) {
         expect(state.players[1].name).toBe(nextRival);
-        expect(DELHI_SQUAD.find(s => s.role === state.duelRole)?.name).toBe(nextRival);
+        expect(operationRoster(1).find(s => s.name === nextRival)?.role).toBe(state.duelRole);
         expect(hasHideouts(state)).toBe(infantry);
         expect(state.players[1].lives).toBe(infantry ? 100 : 5);
         expect(state.squadHunter).toBeUndefined();
@@ -226,6 +230,8 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
     }
     expect(state).toMatchObject({ phase: 'countdown', round: 3, generation: 2, retries: 0, squadPower: 0.97 });
     expect(state.mutationPercent).toBeGreaterThan(0);
+    expect(state.players).toHaveLength(squad ? 10 : 2);
+    expect(state.players[0].smoke).toBe(3);
     expect(state.players.every(p => p.lives > 0)).toBe(true);
   } finally {
     session.leave();

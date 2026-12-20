@@ -38,6 +38,8 @@ export type EnemyEvolutionResult = {
 };
 
 export type EnemyEvolutionOptions = {
+  /** Large Delhi squads can have multiple lineages with the same specialty. */
+  bySeat?: boolean;
   adaptiveMutation?: boolean;
   roles?: readonly EnemyRole[];
 };
@@ -157,7 +159,9 @@ export function evolveEnemyGenomes(
   options: EnemyEvolutionOptions = {},
 ): EnemyEvolutionResult {
   const roles = options.roles ?? ENEMY_ROLES;
-  if (scored.length !== roles.length || roles.length < 2 || new Set(roles).size !== roles.length) {
+  if (scored.length !== roles.length || roles.length < 2 || (options.bySeat
+    ? scored.some((entry, i) => entry.genome.role !== roles[i])
+    : new Set(roles).size !== roles.length)) {
     throw new Error(`Enemy evolution requires exactly ${roles.length} scored genomes with distinct roles.`);
   }
 
@@ -170,7 +174,7 @@ export function evolveEnemyGenomes(
   let mutationCount = 0;
 
   const genomes = roles.map((role, roleIndex) => {
-    const lineage = scored.find((entry) => entry.genome.role === role);
+    const lineage = options.bySeat ? scored[roleIndex] : scored.find((entry) => entry.genome.role === role);
     if (!lineage) throw new Error(`Missing ${role} lineage during enemy evolution.`);
 
     const availableDonors = donorPool.filter((entry) => entry.genome.id !== lineage.genome.id);
@@ -214,7 +218,7 @@ export function evolveEnemyGenomes(
     rebalanceGenes(genes, role, targetBudget, rng);
 
     return {
-      id: createGenomeId(role, generation, rng),
+      id: createGenomeId(role, generation, rng) + (options.bySeat ? '-' + roleIndex : ''),
       role,
       generation,
       parentIds: Array.from(new Set([lineage.genome.id, donor.genome.id])),

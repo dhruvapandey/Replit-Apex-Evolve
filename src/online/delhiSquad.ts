@@ -3,12 +3,10 @@ import {
 } from '../game/enemyEvolution';
 import { createSeededRandom } from '../simulation/random';
 import type { OnlineSnapshot, PlayerId } from './protocol';
-import { DELHI_SQUAD } from './squadRoles';
+import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 export { DELHI_SQUAD };
 export type DelhiGenome = EnemyGenome & { ambush?: number };
-
-const roles = DELHI_SQUAD.map(member => member.role);
 
 export function founderAmbush(role: EnemyGenome['role']) {
   switch (role) {
@@ -28,19 +26,29 @@ export function nextSquadPower(current: number, winner: PlayerId | null) {
 }
 
 /** The population lives for one solo run only; no genome data goes online. */
-export function createDelhiSquad(seed: string, infantry = false) {
+export function createDelhiSquad(seed: string, infantry = false, operation = false) {
+  const members: ReturnType<typeof operationRoster> = operation ? operationRoster(1) : [...DELHI_SQUAD];
+  const roles = members.map(member => member.role);
   const rng = createSeededRandom(seed);
   // A separate stream keeps this infantry-only trait out of Classic's
   // combat budget and leaves the original seeded crossover untouched.
   const ambushRng = createSeededRandom(seed + ':ambush');
   let genomes: DelhiGenome[] = createFounderEnemyGenomes(rng, roles);
   if (infantry) for (const g of genomes) g.ambush = founderAmbush(g.role);
+  if (operation) {
+    genomes.forEach((g, i) => { g.id += '-' + i; });
+    // Extra founders use the same bounded genes but different starting strengths.
+    Object.assign(genomes[5].genes, { coverDiscipline: 0.96, aggression: 0.42, accuracy: 0.78 });
+    Object.assign(genomes[6].genes, { predictionLead: 1.5, aggression: 0.94, speed: 5.8 });
+    Object.assign(genomes[7].genes, { navigation: 0.95, speed: 5.2, coverDiscipline: 0.78 });
+    if (infantry) [genomes[5].ambush, genomes[6].ambush, genomes[7].ambush] = [0.99, 0.22, 0.86];
+  }
   let generation = 1;
   let retries = 0;
   let squadPower = 1;
   let mutationPercent = 0;
   let lastEventId = 0;
-  const results = DELHI_SQUAD.map(() => ({ hits: 0, shots: 0, survived: 0 }));
+  const results = members.map(() => ({ hits: 0, shots: 0, survived: 0 }));
   // The report and the selection step must agree on the best performer.
   function score(index: number) {
     const { hits, shots, survived } = results[index];
@@ -55,14 +63,16 @@ export function createDelhiSquad(seed: string, infantry = false) {
     progress: () => ({ generation, retries, squadPower, mutationPercent }),
     leader() {
       const i = results.reduce((best, _, index) => score(index) > score(best) ? index : best, 0);
-      return {name: DELHI_SQUAD[i].name, hits: results[i].hits, seconds: Math.round(results[i].survived)};
+      return {name: members[i].name, hits: results[i].hits, seconds: Math.round(results[i].survived)};
     },
     observe(state: OnlineSnapshot, dt: number) {
       // In duels each specialist takes a turn in seat p2. Credit the active
       // lineage, not the Sentinel that uses that seat in squad matches.
       const duel = state.duelRole;
-      DELHI_SQUAD.forEach(({ id }, i) => {
-        if (duel && roles[i] !== duel) return;
+      const seat = operation ? members.findIndex(m => m.name === state.players[1]?.name) : -1;
+      const duelIndex = duel ? (seat < 0 ? roles.indexOf(duel) : seat) : -1;
+      members.forEach(({ id }, i) => {
+        if (duel && i !== duelIndex) return;
         const self = state.players.find(p => p.id === (duel ? 'p2' : id));
         if (self?.lives) results[i].survived += dt;
       });
@@ -70,8 +80,8 @@ export function createDelhiSquad(seed: string, infantry = false) {
       for (const event of state.events) {
         if (event.id <= lastEventId) continue;
         lastEventId = event.id;
-        const index = duel ? (event.owner === 'p2' ? roles.indexOf(duel) : -1)
-          : DELHI_SQUAD.findIndex(member => member.id === event.owner);
+        const index = duel ? (event.owner === 'p2' ? duelIndex : -1)
+          : members.findIndex(member => member.id === event.owner);
         if (index < 0) continue;
         if (event.kind === 'shot' && (event.weapon === 'cannon' || event.weapon === 'mortar'
           || event.weapon === 'rifle' || event.weapon === 'pistol' || event.weapon === 'knife')) {
@@ -84,7 +94,7 @@ export function createDelhiSquad(seed: string, infantry = false) {
       squadPower = nextSquadPower(squadPower, winner);
       if (winner === 'p1') {
         const scored = genomes.map((genome, i) => ({ genome, fitness: score(i) }));
-        const next = evolveEnemyGenomes(scored, rng, ++generation, { roles });
+        const next = evolveEnemyGenomes(scored, rng, ++generation, { roles, bySeat: operation });
         mutationPercent = next.mutationPercent;
         if (infantry) {
           const parents = new Map(genomes.map(g => [g.id, g.ambush!]));
@@ -105,6 +115,17 @@ export function createDelhiSquad(seed: string, infantry = false) {
           const combatMutations = Math.round(next.mutationPercent * combatTraits / 100);
           mutationPercent = Math.round(100 * (combatMutations + mutations) / (combatTraits + genomes.length));
         } else genomes = next.genomes;
+        if (operation && !duel) {
+          const recruit = operationRoster(generation)[members.length];
+          const mentor = genomes.find(g => g.role === recruit.role)!;
+          const best = genomes[results.reduce((a, _, i) => score(i) > score(a) ? i : a, 0)];
+          const genes = { ...mentor.genes };
+          for (const key of GENE_KEYS) genes[key] = genes[key] * 0.7 + best.genes[key] * 0.3;
+          genomes.push({ ...mentor, genes, id: 'Reinforcement-' + generation, parentIds: [mentor.id, best.id] });
+          members.push(recruit);
+          roles.push(recruit.role);
+          results.push({ hits: 0, shots: 0, survived: 0 });
+        }
         retries = 0;
       } else {
         retries++;

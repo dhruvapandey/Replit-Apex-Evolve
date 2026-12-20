@@ -4,7 +4,7 @@ import { createCasualty } from './infantryFallen';
 import { INFANTRY, isFirearm, isInfantryWeapon } from './infantry';
 import { createSoldier, createViewWeapon, type InfantryPose } from './infantryModels';
 import { ADS_ZOOM } from './mouseAim';
-import type { OnlineEvent, OnlinePlayer, OnlineWeapon, PlayerId } from './protocol';
+import type { OnlineEvent, OnlinePlayer, OnlineSnapshot, OnlineWeapon, PlayerId } from './protocol';
 import { disposeOnlineScene } from './renderWorld';
 
 // The view weapon gets its own depth buffer and lens. Optical zoom magnifies
@@ -21,12 +21,13 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
   const flare = new THREE.PointLight(0xffb556, 0, 1.4);
   flare.position.set(0.12, -0.06, -0.8);
   view.add(arms.group, sun, rim, flare, new THREE.HemisphereLight(0xfff8ec, 0x98826d, 1.8));
-  const units = new Map(ids.map(id => {
-    const model = createSoldier(id === local);
+  function recruit(id: PlayerId) {
+    const model = createSoldier(id === local, Math.max(0, Number(id.slice(1)) - 2));
     scene.add(model.group);
-    return [id, { model, casualty: createCasualty(model), last: new THREE.Vector3(),
-      recoil: 0, movement: 0, sprint: 0, aim: 0, stride: 0, slash: 1 }];
-  }));
+    return { model, casualty: createCasualty(model), last: new THREE.Vector3(),
+      recoil: 0, launch: 0, movement: 0, sprint: 0, aim: 0, stride: 0, slash: 1 };
+  }
+  const units = new Map(ids.map(id => [id, recruit(id)]));
   const directions = new THREE.Vector3();
   const traces = Array.from({ length: 16 }, () => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({
@@ -43,6 +44,23 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
   const reticle = host.querySelector<HTMLElement>('.infantry-aim')!;
   const confirmation = host.querySelector<HTMLElement>('.infantry-confirm')!;
   let confirmTime = 0;
+  let carrying: PlayerId | undefined, dropped: PlayerId | undefined, lastAlarm = 0;
+  let buildings: OnlineSnapshot['buildings'] = [];
+  function sync(snapshot: OnlineSnapshot) {
+    buildings = snapshot.buildings;
+    const alarm = snapshot.phase === 'playing' ? snapshot.alarm ?? 0 : 0;
+    // Pace the siren by simulation time, never by frame count or wall clock.
+    if (alarm > 0 && (alarm > lastAlarm || lastAlarm - alarm >= 2.4)) {
+      audio.alarm();
+      lastAlarm = alarm;
+    } else if (!alarm) lastAlarm = 0;
+    if (snapshot.carrying !== carrying) {
+      dropped = carrying;
+      carrying = snapshot.carrying;
+      if (carrying) units.get(carrying)?.casualty.reset();
+    }
+    if (snapshot.phase === 'countdown') dropped = undefined;
+  }
   function event(e: OnlineEvent, listener: OnlinePlayer, yaw: number, volume: number) {
     const own = e.owner === local;
     if (e.kind === 'round') confirmTime = 0;
@@ -73,8 +91,11 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
       if (unit) unit.slash = 0;
       return;
     }
-    if (unit) unit.recoil = 1;
-    if (!e.end) return;
+    if (unit) {
+      unit.recoil = 1;
+      if (e.weapon === 'bazooka') unit.launch = 0.15;
+    }
+    if (!e.end || e.weapon === 'bazooka' || e.suppressed) return;
     const length = directions.set(e.end.x - e.x, e.end.y - e.y, e.end.z - e.z).length();
     if (length < 1.4) return;
     const trace = traces[next++ % traces.length];
@@ -100,6 +121,12 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     if (!kit || !isInfantryWeapon(current)) return;
     const unit = units.get(player.id)!;
     unit.casualty.reset();
+    // The last rocket causes an immediate automatic swap in the simulation.
+    // Finish the discharge on the tube instead of flashing the replacement AK.
+    if (unit.launch > 0) {
+      current = 'bazooka';
+      unit.launch = Math.max(0, unit.launch - dt);
+    }
     const self = player.id === local;
     const pos = unit.model.group.position;
     const travel = Math.hypot(pos.x - unit.last.x, pos.z - unit.last.z);
@@ -118,7 +145,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
       weapon: current, ads: unit.aim, crouch: +kit.crouch, recoil: unit.recoil, slash: unit.slash,
       movement: unit.movement, sprint: unit.sprint, time: unit.stride, pitch,
       // Only bots stop firing in smoke. Keep a human's weapon visible.
-      blind: player.blind, smoked: solo && !self ? player.smoked : 0,
+      blind: player.blind, smoked: solo && !self ? player.smoked : 0, suppressed: kit.suppressed,
       reload: kit.reload && player.weapon === current && isFirearm(current) ? 1 - kit.reload / INFANTRY[current].reload : 0,
     };
     if (unit.model.group.visible) unit.model.update(state);
@@ -133,7 +160,8 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
         audio.footstep((side *= -1) * 0.22, kit.crouch ? 0.25 : 0.55 + unit.sprint * 0.42);
       }
       arms.update(state);
-      flare.intensity = Math.max(0, unit.recoil - 0.67) * 3;
+      flare.intensity = current === 'rifle' && kit.suppressed ? 0 :
+        Math.max(0, unit.recoil - 0.67) * (current === 'bazooka' ? 6 : 3);
       reticle.classList.toggle('scoped', unit.aim > 0.6);
       reticle.style.setProperty('--gap', Math.round(5 + kit.bloom * 9 + unit.recoil * 3 + unit.sprint * 4) + 'px');
       marker.style.opacity = String(Math.min(1, hit * 11));
@@ -165,9 +193,21 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     renderer.autoClear = true;
   }
   return {
-    unlock: audio.unlock, event, pose, render,
-    fallen(player: OnlinePlayer, dt: number) { units.get(player.id)!.casualty.update(player, dt); },
-    group(id: PlayerId) { return units.get(id)!.model.group; },
+    unlock: audio.unlock, event, pose, render, sync,
+    fallen(player: OnlinePlayer, dt: number) {
+      const unit = units.get(player.id)!;
+      if (player.id === carrying) {
+        unit.model.group.visible = false;
+        return;
+      }
+      // Settle directly in the new spot instead of replaying the fall.
+      unit.casualty.update(player, player.id === dropped ? 2 : dt, buildings);
+      if (player.id === dropped) dropped = undefined;
+    },
+    group(id: PlayerId) {
+      if (!units.has(id)) units.set(id, recruit(id));
+      return units.get(id)!.model.group;
+    },
     get zoom() { return 1 + (ADS_ZOOM - 1) * units.get(local)!.aim; },
     pointer(x: number, y: number) {
       reticle.style.left = 50 * (1 + x) + '%';

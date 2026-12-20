@@ -1,19 +1,23 @@
 import { OnlineSimulation } from './simulation';
 import { createDelhiBot } from './delhiBot';
-import { createDelhiSquad, DELHI_SQUAD } from './delhiSquad';
-import { activeHunter, duelRotation } from './squadRoles';
+import { createDelhiSquad } from './delhiSquad';
+import { duelRotation, operationRoster } from './squadRoles';
+import { createStealthDirector } from './stealth';
 import { ONLINE_TICK_RATE, type OnlineInput } from './protocol';
 import type { OnlineConnection } from './client';
 
 // Keep one set of movement, visibility, scoring and rematch rules for both duels.
 export function startSolo(publish: (state: OnlineConnection) => void, squad = false, infantry = false) {
   const seed = String(100000 + Math.floor(Math.random() * 900000));
-  const game = new OnlineSimulation(seed, 'delhi', squad, infantry);
-  const evolution = createDelhiSquad(seed, infantry);
-  const duel = squad ? null : duelRotation(seed);
-  const rivals = duel ? [{ id: 'p2', name: DELHI_SQUAD[duel.index].name }] as const : DELHI_SQUAD;
+  const game = new OnlineSimulation(seed, 'delhi', squad, infantry, 1);
+  const evolution = createDelhiSquad(seed, infantry, true);
+  const director = createStealthDirector();
+  const duel = squad ? null : duelRotation(seed, true);
+  const roster = () => duel ? [{ ...operationRoster(1)[duel.index], id: 'p2' as const }]
+    : operationRoster(evolution.progress().generation);
+  let rivals = roster();
   const controllers = () => rivals.map(({ id }, i) => ({
-    id, think: createDelhiBot(id, evolution.genomes[duel?.index ?? i]),
+    id, think: createDelhiBot(id, evolution.genomes[duel?.index ?? i], director),
   }));
   let bots = controllers();
   let active = false;
@@ -21,18 +25,27 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
   for (const rival of rivals) game.join(rival.id, rival.name);
   game.setReady('p1', true);
   for (const rival of rivals) game.setReady(rival.id, true);
+  function assignHunters() {
+    if (!squad) return;
+    const state = game.state;
+    const mobile = state.players.slice(1).filter(p => p.lives && /^(Scout|Flanker|Marshal|Dodger)/.test(p.name));
+    const second = mobile.length > 1 ? mobile[1 + (state.round % (mobile.length - 1))] : undefined;
+    state.hunters = state.alarm ? state.players.slice(1).filter(p => p.lives).map(p => p.id)
+      : mobile.slice(0,1).map(p => p.id).concat(second ? [second.id] : []);
+    state.squadHunter = state.hunters[0];
+  }
   function deployRivals() {
     Object.assign(game.state, evolution.progress());
     if (duel) {
-      const rival = DELHI_SQUAD[duel.index];
+      const rival = rivals[0];
       game.state.duelRole = rival.role;
       game.state.players[1].name = rival.name;
-      return;
     }
     if (infantry) game.state.ambushSkills = Object.fromEntries(
-      DELHI_SQUAD.map(({ id }, i) => [id, evolution.genomes[i].ambush]),
+      rivals.map(({ id }, i) => [id, evolution.genomes[duel?.index ?? i].ambush]),
     );
-    game.state.squadHunter = activeHunter(game.state.players, infantry);
+    director.deploy(game.state);
+    assignHunters();
   }
   deployRivals();
   function emit() {
@@ -61,7 +74,8 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
         for (const bot of bots) game.setInput(bot.id, bot.think(game.state));
         game.step(step);
         evolution.observe(game.state, step);
-        if (squad) game.state.squadHunter = activeHunter(game.state.players, infantry);
+        director.update(game.state, step);
+        assignHunters();
       } else game.step(step);
     }
     emit();
@@ -75,6 +89,9 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
       remaining = 0;
       evolution.advance(game.state.winner, !!duel);
       duel?.rotate();
+      Object.assign(game.state, evolution.progress());
+      rivals = roster();
+      for (const rival of rivals) if (!game.state.players.some(p => p.id === rival.id)) game.join(rival.id, rival.name);
       bots = controllers();
       game.requestRematch('p1');
       for (const rival of rivals) game.requestRematch(rival.id);

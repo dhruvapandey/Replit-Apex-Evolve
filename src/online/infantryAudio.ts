@@ -48,7 +48,18 @@ export function createInfantryAudio() {
     source.start(start, Math.random(), duration);
   }
   function event(e: OnlineEvent, level: number, pan: number, local: boolean) {
-    if (e.kind === 'shot' && (e.weapon === 'rifle' || e.weapon === 'pistol')) {
+    if (e.kind === 'shot' && e.weapon === 'bazooka') {
+      // Heavy discharge followed by the fading rush of the motor.
+      layer(140, 0.38, 3.7 * level, 0, pan, 1.3);
+      layer(1950, 0.12, 0.72 * level, 0, pan);
+      layer(530, 0.61, 1.6 * level, 0.035, pan);
+      layer(2300, 0.82, 0.35 * level, 0.057, pan);
+    } else if (e.kind === 'shot' && e.weapon === 'rifle' && e.suppressed) {
+      // Muted discharge, no wall echo. The action is loudest to the shooter.
+      layer(390, 0.089, 0.85 * level, 0, pan);
+      layer(1500, 0.115, 0.15 * level, 0, pan);
+      if (local) layer(2640, 0.037, 0.21, 0.047, 0.15, 2.2);
+    } else if (e.kind === 'shot' && (e.weapon === 'rifle' || e.weapon === 'pistol')) {
       const rifle = e.weapon === 'rifle';
       layer(rifle ? 3700 : 5100, rifle ? 0.079 : 0.054, 0.64 * level, 0, pan);
       layer(rifle ? 170 : 295, rifle ? 0.235 : 0.158, 2.8 * level, 0.002, pan, 1.2);
@@ -81,6 +92,22 @@ export function createInfantryAudio() {
   }
   return {
     unlock, event,
+    alarm() {
+      if (!output || isPlatformAudioMuted()) return;
+      const { context, bus } = output;
+      const start = context.currentTime;
+      const siren = context.createOscillator(), gain = context.createGain();
+      siren.type = 'triangle';
+      siren.frequency.setValueAtTime(395, start);
+      siren.frequency.exponentialRampToValueAtTime(1015, start + 0.54);
+      siren.frequency.exponentialRampToValueAtTime(360, start + 1.45);
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.085, start + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.45);
+      siren.connect(gain).connect(bus);
+      siren.start(start);
+      siren.stop(start + 1.46);
+    },
     drawKnife() {
       layer(950, 0.13, 0.39, 0, 0.19);
       layer(3600, 0.25, 0.23, 0.048, 0.21, 2.7);

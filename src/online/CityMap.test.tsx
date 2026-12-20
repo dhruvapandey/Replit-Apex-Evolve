@@ -3,15 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { DELHI_HIDEOUTS } from '../game/delhiHideouts';
 import { CityMap } from './CityMap';
 import { OnlineSimulation } from './simulation';
-import { DELHI_SQUAD, HUNTER_ORDER, specialist } from './squadRoles';
+import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 describe('Delhi radar', () => {
-  it.each([true, false])('previews each squad contact and the opening hunter (infantry: %s)', infantry => {
+  it.each([true, false])('does not promise fixed spawns in randomized previews (infantry: %s)', infantry => {
     const map = renderToStaticMarkup(<CityMap expanded previewSquad previewInfantry={infantry}/>);
-    for (const { name, color } of DELHI_SQUAD) {
-      expect(map).toContain('fill="' + color + '">' + name + '</text>');
-    }
-    expect(map).toContain('white ring marks the active hunter, ' + specialist(HUNTER_ORDER[0])?.name);
+    expect(map).toContain('Starting positions change');
+    expect(map).not.toContain('<circle');
     expect(map.includes('Teal brackets mark hideouts')).toBe(infantry);
     const duel = renderToStaticMarkup(<CityMap expanded previewInfantry={infantry}/>);
     expect(duel).toContain('fill="#ff493c"');
@@ -20,6 +18,17 @@ describe('Delhi radar', () => {
     const solo = renderToStaticMarkup(<CityMap expanded previewInfantry={infantry} previewDuel/>);
     expect(solo.includes('Teal brackets mark hideouts')).toBe(infantry);
     expect(solo).not.toContain('hunter');
+  });
+
+  it('draws live vision and multiple hunter rings for the whole operation without a radar scan', () => {
+    const game = new OnlineSimulation('LIVE', 'delhi', true, true, 1);
+    game.join('p1','You');
+    for (const unit of operationRoster(1)) game.join(unit.id, unit.name);
+    game.state.hunters = ['p3', 'p8'];
+    const map = renderToStaticMarkup(<CityMap expanded snapshot={game.snapshot()}/>);
+    expect(map.match(/class="sight-cone"/g)).toHaveLength(8);
+    expect(map.match(/stroke="white"/g)).toHaveLength(2);
+    for (const { name, color } of operationRoster(1)) expect(map).toContain('fill="' + color + '">' + name + '</text>');
   });
 
   it.each([true, false])('shows nearby infantry cover on radar and all hideouts on the map (squad: %s)', squad => {

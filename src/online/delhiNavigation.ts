@@ -1,5 +1,5 @@
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
-import { DELHI_HIDEOUTS, hideoutPoint } from '../game/delhiHideouts';
+import { hideoutPoint, intactHideouts } from '../game/delhiHideouts';
 import { segmentObstacleIntersection, type ArenaObstacle, type XzPoint } from '../game/physics';
 import { lineBlockedBySmoke } from '../game/tacticalGrenades';
 import { INFANTRY } from './infantry';
@@ -38,7 +38,8 @@ function buildGraph(buildings: readonly OnlineBuilding[], hideouts: boolean) {
     minZ: wall.minZ - radius, maxZ: wall.maxZ + radius,
   });
   const blocks = [...delhiWalls(buildings), ...DELHI_WATER].map(expand);
-  const obstacles = hideouts ? [...blocks, ...DELHI_HIDEOUTS.flatMap(h => h.walls.map(expand))] : blocks;
+  const courts = hideouts ? intactHideouts(buildings) : [];
+  const obstacles = [...blocks, ...courts.flatMap(h => h.walls.map(expand))];
   const nodes: XzPoint[] = [];
   const edges: { to: number; cost: number }[][] = [];
   function connect(node: XzPoint) {
@@ -62,7 +63,7 @@ function buildGraph(buildings: readonly OnlineBuilding[], hideouts: boolean) {
   }
   // One set of outer corners per hideout, not four nodes for every strip
   // of masonry. The doorway and interior nodes line up through the gap.
-  if (hideouts) for (const h of DELHI_HIDEOUTS) {
+  for (const h of courts) {
     for (const side of [-1, 1]) for (const forward of [-1, 1]) {
       connect(hideoutPoint(h, side * (h.width / 2 + 1), forward * (h.depth / 2 + 1)));
     }
@@ -73,7 +74,39 @@ function buildGraph(buildings: readonly OnlineBuilding[], hideouts: boolean) {
       connect(hideoutPoint(h, 1.4, -1.5));
     }
   }
-  return { nodes, edges, obstacles, limit };
+  // Same map, two policies: the HUD draws ordinary shortest routes. Bots
+  // share a second set of edge costs for their last few rounds of losses.
+  let weighted: { danger: readonly DangerZone[]; costs: typeof edges } | undefined;
+  function routeEdges(danger: readonly DangerZone[]) {
+    if (!danger.length) return edges;
+    if (weighted?.danger !== danger) weighted = {
+      danger, costs: edges.map((row, i) => row.map(({ to, cost }) => ({
+        to, cost: cost + exposureCost(nodes[i], nodes[to], cost, danger),
+      }))),
+    };
+    return weighted.costs;
+  }
+  return { nodes, routeEdges, obstacles, limit };
+}
+
+export type DangerZone = XzPoint & { radius: number; weight: number };
+
+// Penalize *distance travelled inside* the hazard. A flat per-edge cost
+// would make subdividing a street at a corner change the risk of that street.
+function exposureCost(a: XzPoint, b: XzPoint, length: number, danger: readonly DangerZone[]) {
+  if (!danger.length || !length) return 0;
+  const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+  let cost = 0;
+  for (const zone of danger) {
+    const x = zone.x - a.x, z = zone.z - a.z;
+    const across = x * dz - z * dx;
+    if (Math.abs(across) >= zone.radius) continue;
+    const along = x * dx + z * dz;
+    const reach = Math.sqrt(zone.radius ** 2 - across ** 2);
+    const overlap = Math.min(length, along + reach) - Math.max(0, along - reach);
+    if (overlap > 0) cost += overlap * zone.weight;
+  }
+  return cost;
 }
 
 // Share a single visibility graph across HUD and AI. Damage, unlike building
@@ -107,21 +140,33 @@ function nearestStreet(point: XzPoint, obstacles: ArenaObstacle[], limit: number
 /** Returns a driveable polyline, including the start and the snapped map pin. */
 export function delhiRoute(
   start: XzPoint, goal: XzPoint, buildings: readonly OnlineBuilding[] = [], hideouts = false,
+  danger: readonly DangerZone[] = [],
 ): XzPoint[] {
-  const { nodes, edges, obstacles, limit } = streetGraph(buildings, hideouts);
+  const { nodes, routeEdges, obstacles, limit } = streetGraph(buildings, hideouts);
   const from = nearestStreet(start, obstacles, limit);
   const to = nearestStreet(goal, obstacles, limit);
   if (!from || !to) return [];
-  if (clear(from, to, obstacles)) return [from, to];
+  let bestGoal = Infinity, last = -1;
+  if (clear(from, to, obstacles)) {
+    const direct = distance(from, to);
+    const risk = exposureCost(from, to, direct, danger);
+    if (!risk) return [from, to];
+    bestGoal = direct + risk;
+  }
 
   // A* on straight, hull-clear street segments. Only the start and end
   // connections depend on the moving players, not the underlying network.
-  const costs = nodes.map((n) => clear(from, n, obstacles) ? distance(from, n) : Infinity);
+  const edges = routeEdges(danger);
+  const costs = nodes.map(n => {
+    if (!clear(from, n, obstacles)) return Infinity;
+    const length = distance(from, n);
+    return length + exposureCost(from, n, length, danger);
+  });
   const heuristic = nodes.map((n) => distance(n, to));
   const via = new Int32Array(nodes.length).fill(-1);
   const visited = new Uint8Array(nodes.length);
   for (;;) {
-    let best = Infinity;
+    let best = bestGoal;
     let i = -1;
     for (let j = 0; j < nodes.length; j++) {
       if (!visited[j] && costs[j] + heuristic[j] < best) {
@@ -129,11 +174,15 @@ export function delhiRoute(
         i = j;
       }
     }
-    if (i < 0) return [];
+    if (i < 0) break;
     if (clear(nodes[i], to, obstacles)) {
-      const path = [to];
-      for (; i !== -1; i = via[i]) path.push({ ...nodes[i] });
-      return [...path, from].reverse();
+      // A direct final leg may be visible but still cross the ambush.
+      const risk = exposureCost(nodes[i], to, heuristic[i], danger);
+      if (best + risk < bestGoal) {
+        last = i;
+        bestGoal = best + risk;
+        if (!risk) break;
+      }
     }
     visited[i] = 1;
     for (const edge of edges[i]) {
@@ -144,4 +193,8 @@ export function delhiRoute(
       }
     }
   }
+  if (!Number.isFinite(bestGoal)) return [];
+  const path = [to];
+  for (; last !== -1; last = via[last]) path.push({ ...nodes[last] });
+  return [...path, from].reverse();
 }

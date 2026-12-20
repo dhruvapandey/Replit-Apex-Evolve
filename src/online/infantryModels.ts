@@ -3,19 +3,19 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { contactShadow } from './armorGeometry';
 import { CAMO, fieldCloth, Uniform, type Point } from './infantryCloth';
 import { closedEyes } from './infantryHead';
-import { BLACK, DARK, EDGE, KURTA, SCARF, SIDES, STRAP, WEB, head, torso } from './infantryKit';
+import { BLACK, DARK, EDGE, FIELD_DYES, SCARF, SIDES, STRAP, WEB, head, torso } from './infantryKit';
 import { leg } from './infantryLegs';
 import { fieldKnife, slashPose } from './infantryKnife';
 import { tailorTunic } from './infantryTunic';
 import type { InfantryWeapon } from './protocol';
-import { muzzleFlash, type InfantryPose } from './infantryWeapons';
+import { launcher, muzzleFlash, suppressor, type InfantryPose } from './infantryWeapons';
 export { createViewWeapon, type InfantryPose } from './infantryWeapons';
 
 // Street models face -Z, in millimetres. Both hands and their weapon share
 // a draw and pivot, so the grip and cheek weld hold together under recoil.
-function sleeve(b: Uniform, friendly: boolean, side: number, weapon: InfantryWeapon | 'shield') {
+function sleeve(b: Uniform, friendly: boolean, side: number, weapon: InfantryWeapon | 'shield', shirt: number) {
   const right = side > 0;
-  const fabric = friendly ? CAMO : KURTA;
+  const fabric = friendly ? CAMO : shirt;
   const shoulder: Point = weapon === 'shield' ? [0, 0, 0] : [side * 193, -3, side * 61];
   const elbow: Point = weapon === 'shield' ? [-82, 66, -233] :
     weapon === 'knife' ? [side * 258, -206, right ? -96 : -250] :
@@ -24,6 +24,7 @@ function sleeve(b: Uniform, friendly: boolean, side: number, weapon: InfantryWea
   const hand: Point = weapon === 'shield' ? [176, 183, -136] :
     weapon === 'knife' ? right ? [202, -93, -378] : [-121, -15, -411] :
     weapon === 'pistol' ? [side * 34, -21, -484] :
+    weapon === 'bazooka' ? right ? [207, 57, -243] : [134, 76, -500] :
     right ? [150, -32, -253] : [86, 22, -543];
   const axis = (a: Point, c: Point) => {
     const dir = new THREE.Vector3(...c).sub(new THREE.Vector3(...a));
@@ -123,9 +124,9 @@ function sleeve(b: Uniform, friendly: boolean, side: number, weapon: InfantryWea
   }
 }
 
-function shoulders(weapon: InfantryWeapon, friendly: boolean) {
+function shoulders(weapon: InfantryWeapon, friendly: boolean, shirt: number) {
   const b = new Uniform();
-  sleeve(b, friendly, 1, weapon);
+  sleeve(b, friendly, 1, weapon, shirt);
   if (weapon === 'pistol') {
     b.box(BLACK, [0, 1, -505], [44, 140, 52], [-0.2, 0, 0]);
     b.box(EDGE, [0, 68, -582], [47, 54, 226], undefined, 7);
@@ -133,6 +134,8 @@ function shoulders(weapon: InfantryWeapon, friendly: boolean) {
     b.box(DARK, [0, 103, -673], [11, 18, 11]);
   } else if (weapon === 'knife') {
     fieldKnife(b, [194, -93, -393]);
+  } else if (weapon === 'bazooka') {
+    launcher(b, [197, 154, -239]);
   } else {
     // Timber stock and handguard, stamped receiver, curved magazine and reflex sight.
     const x = 128;
@@ -140,6 +143,15 @@ function shoulders(weapon: InfantryWeapon, friendly: boolean) {
     b.box(0x985128, [x, 43, -148], [57, 82, 202], [0.13, 0, 0], 14);
     b.box(EDGE, [x, 62, -357], [55, 74, 261], undefined, 8);
     b.drum(DARK, [x, 100, -355], 26, 260, 'z', 10);
+    b.box(BLACK, [x, 0, -262], [45, 142, 52], [-0.22, 0, 0], 7);
+    b.box(BLACK, [x, -5, -329], [20, 6, 88]);
+    b.box(BLACK, [x, 15, -359], [20, 45, 5]);
+    for (const side of SIDES) {
+      b.box(DARK, [x + side * 28, 77, -311], [4, 16, 92]);
+      b.box(BLACK, [x + side * 29, 65, -440], [3, 24, 56]);
+      b.box(DARK, [x + side * 33, 79, -570], [4, 11, 125]);
+      b.box(DARK, [x + side * 33, 64, -643], [5, 74, 14]);
+    }
     b.box(BLACK, [x, 123, -351], [43, 12, 196]);
     for (let i = 0; i < 6; i++) {
       const a = i * 0.095;
@@ -153,19 +165,31 @@ function shoulders(weapon: InfantryWeapon, friendly: boolean) {
     b.box(0x324747, [x, 155, -339], [54, 36, 67]);
     b.box(BLACK, [x, 105, -797], [23, 75, 23]);
     b.drum(DARK, [x, 74, -868], 21, 76, 'z', 10);
+    b.drum(0x090909, [x, 74, -906], 12, 3, 'z', 8);
   }
   // Keep the support arm last so it can release the weapon without a second
   // draw in normal play, or building a second weapon during the explosion.
   const support = new Uniform();
-  sleeve(support, friendly, -1, weapon);
+  sleeve(support, friendly, -1, weapon, shirt);
   const grip = b.finish();
-  const geometry = mergeGeometries([grip, support.finish()]);
-  geometry.userData.gripCount = grip.attributes.position.count;
+  const parts = [grip, support.finish()];
+  // Draw the attachment before the grip: changing either end of the range
+  // toggles the suppressor or supporting arm without another shadow draw.
+  if (weapon === 'rifle') {
+    const cap = new Uniform();
+    suppressor(cap, [128, 74, -908]);
+    parts.unshift(cap.finish());
+  }
+  const geometry = mergeGeometries(parts);
+  geometry.userData.capCount = weapon === 'rifle' ? parts[0].attributes.position.count : 0;
+  geometry.userData.gripCount = geometry.userData.capCount + grip.attributes.position.count;
+  geometry.setDrawRange(geometry.userData.capCount, Infinity);
   return geometry;
 }
 
 /** Parent owns world position, yaw, visibility and disposal (disposeOnlineScene). */
-export function createSoldier(friendly: boolean) {
+export function createSoldier(friendly: boolean, specialist = 0) {
+  const [shirt, trousers] = FIELD_DYES[specialist % FIELD_DYES.length];
   const group = new THREE.Group(), hips = new THREE.Group(), spine = new THREE.Group();
   const arms = new THREE.Group();
   const cloth = fieldCloth(!friendly);
@@ -182,12 +206,12 @@ export function createSoldier(friendly: boolean) {
     parent.add(mesh);
     return mesh;
   };
-  const body = part(torso(friendly), spine);
-  const drape = friendly ? undefined : tailorTunic(body);
+  const body = part(torso(friendly, shirt, specialist % 2 === 0), spine);
+  const drape = friendly ? undefined : tailorTunic(body, shirt);
   const headgear = part(head(friendly), spine);
   const lids = friendly ? undefined : part(closedEyes(), headgear);
   const guard = new Uniform();
-  sleeve(guard, friendly, -1, 'shield');
+  sleeve(guard, friendly, -1, 'shield', shirt);
   const shield = part(guard, spine);
   shield.name = 'face-shield';
   shield.visible = false;
@@ -195,10 +219,11 @@ export function createSoldier(friendly: boolean) {
     lids.name = 'closed-eyes';
     lids.visible = false;
   }
-  const legs = SIDES.map(side => leg(hips, cloth, side, friendly));
-  const rifle = part(shoulders('rifle', friendly), arms);
-  const pistol = part(shoulders('pistol', friendly), arms);
-  const knife = part(shoulders('knife', friendly), arms);
+  const legs = SIDES.map(side => leg(hips, cloth, side, friendly, trousers));
+  const rifle = part(shoulders('rifle', friendly, shirt), arms);
+  const pistol = part(shoulders('pistol', friendly, shirt), arms);
+  const knife = part(shoulders('knife', friendly, shirt), arms);
+  let rocket: THREE.Mesh | undefined;
   const flash = muzzleFlash();
   arms.add(flash);
   let cycle = 0, previous = 0;
@@ -207,8 +232,11 @@ export function createSoldier(friendly: boolean) {
     if (shield.visible === raised) return;
     shield.visible = raised;
     if (lids) lids.visible = raised;
-    for (const { geometry } of [rifle, pistol, knife]) {
-      geometry.setDrawRange(0, raised ? geometry.userData.gripCount : Infinity);
+    for (const weapon of [rifle, pistol, knife, rocket]) {
+      if (!weapon) continue;
+      const { geometry } = weapon;
+      const start = geometry.drawRange.start;
+      geometry.setDrawRange(start, raised ? geometry.userData.gripCount - start : Infinity);
     }
   }
 
@@ -230,6 +258,16 @@ export function createSoldier(friendly: boolean) {
     rifle.visible = pose.weapon === 'rifle';
     pistol.visible = small;
     knife.visible = pose.weapon === 'knife';
+    if (pose.weapon === 'bazooka' && !rocket) {
+      rocket = part(shoulders('bazooka', friendly, shirt), arms);
+      rocket.name = 'Bazooka';
+    }
+    if (rocket) {
+      rocket.visible = pose.weapon === 'bazooka';
+      rocket.geometry.setDrawRange(0, shield.visible ? rocket.geometry.userData.gripCount : Infinity);
+    }
+    const capStart = pose.suppressed ? 0 : rifle.geometry.userData.capCount;
+    rifle.geometry.setDrawRange(capStart, shield.visible ? rifle.geometry.userData.gripCount - capStart : Infinity);
     coverFace(blind > 0 || smoked > 0);
     if (shield.visible) {
       // The head recoils from the flash, then turns away behind the glove.
@@ -261,7 +299,7 @@ export function createSoldier(friendly: boolean) {
     const lean = -0.12 - 0.21 * crouch - 0.105 * sprint + 0.024 * recoil;
     spine.rotation.set(lean, 0, 0);
     drape?.(left, right, spine, stride);
-    headgear.position.set(small ? 14 : 52 + 16 * ads, 767 - 18 * ads + 3 * breath, -35 - 17 * ads);
+    headgear.position.set(small ? 14 : rocket?.visible ? 22 : 52 + 16 * ads, 767 - 18 * ads + 3 * breath, -35 - 17 * ads);
     headgear.rotation.set(pitch * 0.65 - lean - 0.09 - lowering * 0.27, 0.04, small ? 0 : -0.12);
     if (knife.visible) {
       const { wind, cut, reach } = slashPose(pose.slash ?? 0);
@@ -276,8 +314,10 @@ export function createSoldier(friendly: boolean) {
     arms.position.set(0, 548 + 24 * ads + 4 * breath, -11 + 28 * recoil);
     arms.rotation.set(pitch - lean + recoil * 0.09 - lowering * 0.49 - sprint * 0.42,
       0.041 * stride + 0.2 * sprint, -0.53 * lowering + 0.03 * sway, 'XYZ');
-    flash.position.set(small ? 0 : 128, small ? 68 : 74, small ? -706 : -908);
-    flash.visible = recoil > 0.7;
+    if (rocket?.visible) flash.position.set(197, 154, -778);
+    else flash.position.set(small ? 0 : 128, small ? 68 : 74, small ? -706 : -908);
+    flash.scale.setScalar(rocket?.visible ? 2 : 1);
+    flash.visible = recoil > 0.7 && !(rifle.visible && pose.suppressed);
     flash.rotation.z = time * 65;
   }
   // Let the knees give way first. Fold both arms and the weapon across
