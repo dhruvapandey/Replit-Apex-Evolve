@@ -132,7 +132,7 @@ export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) =
   let fall = 0;
   return {
     silence: () => rotor(),
-    update(state: OnlineSnapshot, dt: number, yaw: number) {
+    update(state: OnlineSnapshot, dt: number, yaw: number, silent = false) {
       const drone = state.drone;
       if (state.phase !== 'playing') {
         last = undefined;
@@ -151,7 +151,7 @@ export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) =
         const bob = Math.sin(state.time * 5.5);
         body.position.set(drone.x, drone.y + .035 * bob, drone.z);
         body.rotation.set(-.043 + .018 * bob, drone.yaw, .037 * Math.cos(state.time * 3.4), 'YXZ');
-        if (dt > 0) {
+        if (dt > 0 && !silent) {
           const me = state.players[0];
           const dx = drone.x - me.x, dz = drone.z - me.z;
           const distance = Math.hypot(dx, drone.y - me.y, dz);

@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { briefingCue, sequence } from './briefing';
+import { createBriefingCamera } from './briefingCamera';
+import { OnlineSimulation } from './simulation';
+import { operationRoster } from './squadRoles';
+import { droneFan, LOCK_SECONDS, LOST_SECONDS } from './surveillance';
+
+it('briefs the actual squad size, equipment, device, and surveillance rules', () => {
+  expect(briefingCue('insertion', true, false, operationRoster(1).length).line).toContain('Eight');
+  expect(briefingCue('insertion', true, false, 9).line).toContain('9 hostiles');
+  expect(briefingCue('cover', true, true, 8).hint).toContain('Tap Carry body');
+  expect(briefingCue('cover', true, false, 8).hint).toContain('G ');
+  const armour = sequence.map(shot => briefingCue(shot, false, false, 8).line).join(' ');
+  expect(armour).toContain('wreck');
+  expect(armour).not.toMatch(/body|suppressor/);
+  expect(briefingCue('drone', true, false, 8).hint).toContain(LOCK_SECONDS + ' seconds');
+  expect(briefingCue('escape', true, false, 8).hint).toContain(LOST_SECONDS + ' seconds');
+});
+
+it.each([true, false])('previews search and lock without changing the deployment (infantry %s)', infantry => {
+  const game = new OnlineSimulation('INSERT', 'delhi', true, infantry, 1);
+  game.join('p1', 'Kite');
+  for (const bot of operationRoster(1)) game.join(bot.id, bot.name);
+  const state = game.snapshot();
+  const initial = structuredClone(state);
+  const camera = createBriefingCamera();
+  for (const shot of sequence) {
+    const cut = camera({ shot, paused: false }, 16/9, .016, state);
+    const position = cut.camera.position.clone();
+    const paused = camera({ shot, paused: true }, 16/9, 1, state);
+    expect(paused.camera.position).toEqual(position);
+    if (shot === 'drone' || shot === 'escape') {
+      expect(cut.preview?.drone?.tracking).toBe(shot === 'escape');
+      expect(droneFan(cut.preview!).length).toBeGreaterThan(2);
+    } else expect(cut.preview).toBeUndefined();
+  }
+  expect(state).toEqual(initial);
+});

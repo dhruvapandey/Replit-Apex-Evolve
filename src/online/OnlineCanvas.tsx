@@ -24,6 +24,8 @@ import { createInfantryView } from './infantryView';
 import './infantryView.css';
 import { createDelhiEffects } from './delhiEffects';
 import { createDroneView } from './droneView';
+import type { BriefingFrame } from './briefing';
+import { createBriefingCamera } from './briefingCamera';
 import { SurveillanceHud } from './SurveillanceHud';
 import { createDelhiTraffic } from './delhiTraffic';
 import { createPatrolVisuals } from './delhiPatrols';
@@ -38,6 +40,7 @@ import type { TouchAction, TouchHandlers } from './touchInput';
 export type CameraMode = 'CHASE' | 'COCKPIT' | 'TACTICAL';
 export const DEFAULT_CAMERA: CameraMode = 'COCKPIT';
 type Props = {
+  briefing?: BriefingFrame | null;
   touch: boolean;
   snapshot: OnlineSnapshot;
   playerId: PlayerId;
@@ -114,6 +117,8 @@ export function OnlineCanvas(props: Props) {
     const settings = callbacks.current.settings;
     const controls = callbacks.current.controls;
     const camera = new THREE.PerspectiveCamera(70, 1, 0.08, city ? 1000 : 360);
+    const reel = callbacks.current.briefing ? createBriefingCamera() : null;
+    const reduceMotion = reel && window.matchMedia('(prefers-reduced-motion: reduce)');
     const canvas = renderer.domElement;
     canvas.tabIndex = 0;
     canvas.setAttribute('aria-label', infantry ? touch
@@ -675,9 +680,10 @@ export function OnlineCanvas(props: Props) {
 
     const frame = (now: number) => {
       const snapshot = callbacks.current.snapshot;
+      const briefing = callbacks.current.briefing;
       // No simulation work is driven by the renderer. Let the GPU rest behind
       // stationary panels, without throttling active players or their inputs.
-      const idle = snapshot.phase !== 'countdown' &&
+      const idle = briefing ? briefing.paused || reduceMotion?.matches : snapshot.phase !== 'countdown' &&
         (snapshot.phase !== 'playing' || (callbacks.current.solo && !engaged));
       if (idle && snapshot.phase === lastPhase && now - lastFrame < 180 && lastSnapshot) {
         animationFrame = requestAnimationFrame(frame);
@@ -916,7 +922,8 @@ export function OnlineCanvas(props: Props) {
         mesh.position.set(projectile.x + projectile.vx * extrapolate,
           projectile.y + projectile.vy * extrapolate, projectile.z + projectile.vz * extrapolate);
       });
-      drone?.update(snapshot, idle ? 0 : dt, yaw);
+      const cut = briefing && reel ? reel(briefing, camera.aspect, idle ? 0 : dt, snapshot) : null;
+      drone?.update(cut?.preview ?? snapshot, idle ? 0 : dt, yaw, !!cut);
       effects3D?.update(dt, selfTank.position, snapshot.smokes);
       const smokeIds = new Set(snapshot.smokes.map((cloud) => cloud.id));
       smokeClouds.forEach((mesh, id) => {
@@ -948,8 +955,9 @@ export function OnlineCanvas(props: Props) {
         effect.mesh.material.opacity = (1 - progress) * 0.75;
         effect.mesh.visible = progress < 1;
       });
-      renderer.render(scene, camera);
-      if (foot && !shoulder && predicted && predicted.lives > 0) foot.render(renderer, camera.aspect);
+      if (cut) cockpit.visible = false;
+      renderer.render(scene, cut?.camera ?? camera);
+      if (!cut && foot && !shoulder && predicted && predicted.lives > 0) foot.render(renderer, camera.aspect);
       animationFrame = requestAnimationFrame(frame);
     };
     animationFrame = requestAnimationFrame(frame);
@@ -987,7 +995,7 @@ export function OnlineCanvas(props: Props) {
     };
   }, [arenaId, playerId, touch, infantry, hideouts]);
 
-  const playing = props.snapshot.phase === 'playing';
+  const playing = !props.briefing && props.snapshot.phase === 'playing';
   const self = props.snapshot.players.find((player) => player.id === playerId);
   const carryAction = playing && captured && self && infantry && props.snapshot.operation
     ? props.snapshot.carrying ? 'Drop body' : reachableBody(props.snapshot, self) ? 'Carry body' : null
@@ -996,7 +1004,7 @@ export function OnlineCanvas(props: Props) {
     .filter((cloud) => Math.hypot(self.x - cloud.x, self.z - cloud.z) <= cloud.radius)
     .map((cloud) => cloud.life)) : 0;
   return (
-    <div ref={hostRef} className="online-canvas" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <div ref={hostRef} inert={!!props.briefing} className="online-canvas" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
       <div data-online-smoke aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none',
         background: 'radial-gradient(ellipse, #8d9c9c 5%, #354e52 100%)', opacity: 0, zIndex: 2 }} />
       <div data-online-damage aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none',

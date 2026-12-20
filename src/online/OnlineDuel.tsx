@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { MissionBriefing } from './MissionBriefing';
+import type { BriefingFrame } from './briefing';
 import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { AnalyticsConsent } from '../ui/AnalyticsConsent';
 import { SupportDevelopment } from '../ui/SupportDevelopment';
@@ -83,6 +86,8 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const [weapon, setWeapon] = useState<OnlineWeapon>('cannon');
   const [mapOpen, setMap] = useState(false);
   const [waypoint, setWaypoint] = useState<XzPoint>();
+  const [briefing, setBriefing] = useState<BriefingFrame | null>(solo && squad
+    ? { shot: 'insertion', paused: false } : null);
   const [captured, setCaptured] = useState(false);
   const local = useRef<ReturnType<typeof startSolo> | null>(null);
   const controls = useRef<{capture: () => void; release: () => void} | null>(null);
@@ -163,6 +168,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   }, [solo]);
   const city = snapshot?.arenaId === 'delhi';
   useEffect(() => {
+    if (briefing) return;
     const key = (e: KeyboardEvent) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || document.querySelector('.support-backdrop')) return;
       if (city && playing && (e.code === 'KeyM' || (mapOpen && e.code === 'Escape'))) {
@@ -175,7 +181,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [mapOpen, playing, city, snapshot?.phase, showMap, closeMap, rematch]);
+  }, [briefing, mapOpen, playing, city, snapshot?.phase, showMap, closeMap, rematch]);
   useEffect(() => { if (!playing) setMap(false); }, [playing]);
   const captureChanged = useCallback((active: boolean) => {
     setCaptured(active);
@@ -215,6 +221,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
     <main className={`online-shell duel-shell ${city ? 'city-duel' : ''} ${infantry ? 'infantry-duel' : ''} ${inRoom ? 'in-room' : ''} ${touch ? 'touch-mode' : ''}`}>
       {snapshot && playerId && (
         <OnlineCanvas
+          briefing={briefing}
           touch={touch}
           snapshot={snapshot}
           playerId={playerId}
@@ -228,6 +235,15 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
         />
       )}
       <div className="online-atmosphere" />
+      {briefing && snapshot && playerId && (
+        <MissionBriefing frame={briefing} onFrame={setBriefing} snapshot={snapshot} playerId={playerId}
+          waypoint={waypoint} onPin={setWaypoint} touch={touch} muted={settings.muted} onExit={leave}
+          onFinish={capture => {
+            // Restore focusability before requesting pointer lock in this gesture.
+            flushSync(() => setBriefing(null));
+            if (capture && playing) controls.current?.capture();
+          }}/>
+      )}
       {!inRoom && <header className="online-header" data-game-ui>
         <button className="online-back" onClick={() => { leave(); onExit(); }}>← MAIN MENU</button>
         <a className="online-brand" href="#" onClick={event => event.preventDefault()}>APEX <span>EVOLVE</span></a>
@@ -275,7 +291,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
         </section>
       )}
 
-      {inRoom && self && (
+      {!briefing && inRoom && self && (
         <>
           {(playing || snapshot.phase === 'countdown') && <>
           {city && <button type="button" className="hud-map" aria-label="Open tactical map" disabled={!playing || (!touch && captured)} onClick={showMap}>
