@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { MissionBriefing } from './MissionBriefing';
-import type { BriefingFrame } from './briefing';
+import { briefingSequence, type BriefingFrame } from './briefing';
 import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { AnalyticsConsent } from '../ui/AnalyticsConsent';
 import { SupportDevelopment } from '../ui/SupportDevelopment';
@@ -86,8 +86,8 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const [weapon, setWeapon] = useState<OnlineWeapon>('cannon');
   const [mapOpen, setMap] = useState(false);
   const [waypoint, setWaypoint] = useState<XzPoint>();
-  const [briefing, setBriefing] = useState<BriefingFrame | null>(solo && squad
-    ? { shot: 'insertion', paused: false } : null);
+  const [briefing, setBriefing] = useState<BriefingFrame | null>(solo
+    ? { shot: briefingSequence(squad)[0], paused: false } : null);
   const [captured, setCaptured] = useState(false);
   const local = useRef<ReturnType<typeof startSolo> | null>(null);
   const controls = useRef<{capture: () => void; release: () => void} | null>(null);
@@ -104,7 +104,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const roundTracked = useRef('');
   const resultTracked = useRef('');
   const playing = status === 'connected' && snapshot?.phase === 'playing';
-  const incoming = playing && solo && (infantry || squad) && !mapOpen && self
+  const incoming = playing && solo && !mapOpen && self
     ? incomingFlashSeconds(snapshot.projectiles, self) : undefined;
   const mortarIncoming = solo && !mapOpen && snapshot?.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId);
   const busy = status === 'connecting' || status === 'reconnecting';
@@ -305,7 +305,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           </div>
           {(mortarIncoming || incoming !== undefined) && <div className="mortar-alert" role="alert">
             {mortarIncoming && <div>Incoming mortar · Move</div>}
-            {incoming !== undefined && <div>Flash · {squad ? 'Turn away' : 'Take cover'} <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span></div>}
+            {incoming !== undefined && <div>Flash · Turn away <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span></div>}
           </div>}
           {!touch && infantry && <InfantryLoadout player={self} camera={camera} />}
           {!touch && !infantry && <aside className="online-loadout">
@@ -323,7 +323,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
-              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'Violet drones roam. White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
+              <p>Gold is you. {solo ? 'Cones show enemy sight. Violet drones roam. White rings mark hunters.' : 'Red marks the last radar sweep.'}{' '}
                 {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}

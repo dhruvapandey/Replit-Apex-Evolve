@@ -4,11 +4,12 @@ import { DELHI_HIDEOUTS, hideoutPoint } from '../game/delhiHideouts';
 import { CityMap } from './CityMap';
 import { OnlineSimulation } from './simulation';
 import { SurveillanceHud } from './SurveillanceHud';
+import { SquadDebrief } from './SquadHud';
 import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 describe('Delhi radar', () => {
-  it('draws all active aircraft and beams, showing detection immediately without a countdown', () => {
-    const game = new OnlineSimulation('RADAR', 'delhi', true, true, 1);
+  it.each([false, true])('draws all active aircraft and beams, showing detection immediately (squad %s)', squad => {
+    const game = new OnlineSimulation('RADAR', 'delhi', squad, true, 1);
     game.join('p1', 'You');
     const snapshot = game.snapshot();
     snapshot.drones = [0, 1, 2, 3].map(id => ({ id, mode: id === 2 ? 'responding' : 'patrol',
@@ -39,6 +40,25 @@ describe('Delhi radar', () => {
     expect(map()).not.toContain('map-drone');
     expect(hud()).toContain('Airspace clear');
     expect(hud()).not.toContain('meter');
+  });
+
+  it.each([false, true])('reports the next duel fleet without adding ground rivals (infantry %s)', infantry => {
+    const game = new OnlineSimulation('DUEL', 'delhi', false, infantry, 1);
+    game.join('p1', 'You');
+    game.join('p2', 'Scout');
+    const snapshot = game.snapshot();
+    snapshot.duelRole = 'sprinter';
+    snapshot.nextRival = 'Sentinel';
+    snapshot.stealthBonus = 500;
+    snapshot.winner = 'p1';
+    const debrief = () => renderToStaticMarkup(<SquadDebrief snapshot={snapshot}/>);
+    expect(debrief()).toContain('Next rival: Sentinel');
+    expect(debrief()).toContain('5 drones');
+    expect(debrief()).toContain('Stealth bonus · +500');
+    expect(debrief()).not.toContain('1v2');
+    snapshot.winner = 'p2';
+    expect(debrief()).toContain('reduced difficulty');
+    expect(debrief()).not.toContain('5 drones');
   });
 
   it('keeps roamer chevrons and per-generation totals correct after shootdowns', () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronsRight, Pause, Play, Radio, Volume2, VolumeX } from 'lucide-react';
 import type { XzPoint } from '../game/physics';
 import { isPlatformAudioMuted, subscribeToPlatformMute } from '../platformAudio';
-import { briefingCue, sequence, type BriefingFrame } from './briefing';
+import { briefingCue, briefingSequence, type BriefingFrame } from './briefing';
 import { createBriefingRadio } from './briefingAudio';
 import { CityMap } from './CityMap';
 import type { OnlineSnapshot, PlayerId } from './protocol';
@@ -30,6 +30,7 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
   const [blocked, setBlocked] = useState(false);
   const radio = useRef<ReturnType<typeof createBriefingRadio> | null>(null);
   const retry = useRef<(() => void) | null>(null);
+  const sequence = briefingSequence(!!snapshot.squad);
   const index = sequence.indexOf(shot);
   const next = sequence[index + 1];
   const { title, line, hint, clip } = briefingCue(shot, !!snapshot.infantry, touch, snapshot.players.length - 1);

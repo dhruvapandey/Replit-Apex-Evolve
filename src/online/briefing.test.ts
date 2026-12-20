@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { briefingCue, sequence } from './briefing';
+import { briefingCue, briefingSequence, sequence } from './briefing';
 import { createBriefingCamera } from './briefingCamera';
 import { OnlineSimulation } from './simulation';
 import { operationRoster } from './squadRoles';
@@ -28,6 +28,20 @@ it('briefs the actual squad size, equipment, device, and surveillance rules', ()
   expect(briefingCue('drone', true, false, 9).line).toContain('roaming');
   expect(briefingCue('drone', true, false, 9).clip).toBeNull();
   expect(briefingCue('escape', true, false, 8).hint).toContain(LOST_SECONDS + ' seconds');
+});
+
+it.each([true, false])('briefs one rival with only the applicable radio and drone scenes (infantry %s)', infantry => {
+  expect(briefingSequence(true)).toEqual(sequence);
+  const shots = briefingSequence(false);
+  expect(shots).toEqual(['gps', 'drone', 'escape']);
+  const cues = shots.map(shot => briefingCue(shot, infantry, true, 1));
+  expect(cues.map(cue => cue.clip)).toEqual(['gps', null, null]);
+  expect(cues[0].title).toBe('One target');
+  expect(cues[0].hint).toContain('Tap');
+  expect(cues[1].line).toMatch(/Four drones.*alarm/);
+  expect(cues[1].hint).toContain(infantry ? 'skylights' : 'smoke');
+  expect(cues[2].hint).toContain(LOST_SECONDS + ' seconds');
+  expect(cues.map(cue => cue.line).join(' ')).not.toMatch(/hunters|hostiles|bodies|wreck/i);
 });
 
 it.each([true, false])('previews search and lock without changing the deployment (infantry %s)', infantry => {

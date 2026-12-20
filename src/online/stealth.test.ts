@@ -197,7 +197,7 @@ it.each([true, false])('reroutes after a lethal approach, without sharing hidden
   expect(route()).toEqual([start, end]);
 });
 
-it('checks the doorway when a coarse sector scan lands outside a hideout', () => {
+it('checks a hideout when a drone reports its entrance in a duel', () => {
   const game = new OnlineSimulation('SEARCH', 'delhi', false, true, 1);
   game.state.duelRole = 'marksman';
   for (const id of ['p1', 'p2'] as const) {
@@ -210,7 +210,8 @@ it('checks the doorway when a coarse sector scan lands outside a hideout', () =>
   const site = DELHI_HIDEOUTS[3];
   Object.assign(player, site.pocket);
   Object.assign(bot, { x: -120, z: -42, yaw: 0, name: 'Sentinel' });
-  state.radar!.p1 = site.pocket;
+  state.hunters = ['p2'];
+  state.huntReport = { ...site.entry, time: state.time };
   const think = createDelhiBot('p2');
   expect(canSpot(bot, player, state)).toBe(false);
   for (let i = 0; i < 12 * ONLINE_TICK_RATE; i++) {

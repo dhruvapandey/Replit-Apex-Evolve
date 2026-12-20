@@ -6,7 +6,7 @@ export function isSquadAlert(state: OnlineSnapshot) {
 
 /** Bots plan with the same budget the simulation enforces at launch time. */
 export function canSquadFlash(state: OnlineSnapshot) {
-  if (!state.operation || !state.squad) return true;
+  if (!state.operation) return true;
   const player = state.players[0];
   return !player.blind && !player.flashImmunity && !state.squadFlashCooldown
     && !(isSquadAlert(state) && state.alarmFlashUsed)
@@ -14,7 +14,7 @@ export function canSquadFlash(state: OnlineSnapshot) {
 }
 
 export function reserveSquadFlash(state: OnlineSnapshot) {
-  if (!state.operation || !state.squad) return true;
+  if (!state.operation) return true;
   if (!canSquadFlash(state)) return false;
   state.squadFlashCooldown = 10;
   if (isSquadAlert(state)) state.alarmFlashUsed = true;

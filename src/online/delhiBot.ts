@@ -69,7 +69,6 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
   let homeYaw = 0, onPatrol = false, returning = false;
   let patrol: ReturnType<typeof sectorPatrol> | undefined;
   let scan: (XzPoint & { time: number }) | undefined;
-  let previousScan: typeof scan;
   let lastSeen: (XzPoint & { time: number }) | undefined;
   let lastCorner: XzPoint | undefined;
   let start = 0, shots = 0;
@@ -96,10 +95,8 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     const time = state.time;
     const infantry = self.infantry;
     const operation = !!state.operation;
-    const evolve = operation && !!state.squad;
     const danger = operation ? director?.danger : undefined;
     const ranger = operation && self.name.startsWith('Ranger');
-    const marshal = operation && self.name.startsWith('Marshal');
     if (infantry) input.weapon = usableWeapon(infantry, 'rifle');
     const duel = state.duelRole;
     const role = duel ?? (state.squad ? specialty : undefined);
@@ -116,11 +113,11 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
       knifePost = undefined;
       checkedSector = undefined;
       lastSeen = undefined;
-      scan = previousScan = undefined;
+      scan = undefined;
       lastCorner = undefined;
       home = { x: self.x, z: self.z };
       homeYaw = self.yaw;
-      patrol = evolve && role ? sectorPatrol(home, role, state.code + ':' + round + ':' + id) : undefined;
+      patrol = operation && role ? sectorPatrol(home, role, state.code + ':' + round + ':' + id) : undefined;
       returning = false;
       if (hasHideouts(state)) {
         if (state.squad) post = ambushPost(home, ambush);
@@ -160,10 +157,10 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     if (self.blind > 0) return input;
 
     const hideouts = hasHideouts(state);
-    const responders = evolve ? state.hunters?.slice(0, 3) : undefined;
+    const responders = operation ? state.hunters : undefined;
     const report = responders?.includes(id) ? state.huntReport : undefined;
-    const guard = !!state.squad && !!stats && (evolve ? !report :
-      (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id);
+    const guard = !!stats && (operation ? !report :
+      !!state.squad && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id);
     if (operation && guard !== onPatrol) {
       onPatrol = guard;
       returning = guard && distance(self, home) > 12;
@@ -181,20 +178,12 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     if (role === 'artillery' && !infantry && inSight && !visible) {
       lastSeen = { x: target.x, z: target.z, time };
     }
-    // Evolve guards never read radar, including the mortar crew. Only the
-    // assigned responders get a sighting, frozen when the last observer loses sight.
-    const sweep = evolve ? undefined : state.radar;
-    if (!sweep) scan = previousScan = undefined;
-    else if (sweep.time !== scan?.time) {
-      previousScan = scan;
-      const snap = (n: number) => operation && infantry ? Math.round(n / 8) * 8 : n;
-      scan = { x: snap(sweep[rival].x), z: snap(sweep[rival].z), time: sweep.time };
-    }
+    // In both operations the GPS is for the player. Only assigned responders
+    // receive a fix, frozen when the last observer loses sight.
+    const sweep = operation ? undefined : state.radar;
+    if (!sweep) scan = undefined;
+    else if (sweep.time !== scan?.time) scan = { ...sweep[rival], time: sweep.time };
     let fix = report ?? scan;
-    if (marshal && fix && previousScan && distance(self, fix) > 28) {
-      const lead = Math.min(0.55, 14 / Math.max(1, distance(fix, previousScan)));
-      fix = { ...fix, x: fix.x + (fix.x - previousScan.x) * lead, z: fix.z + (fix.z - previousScan.z) * lead };
-    }
     if (lastSeen && (!fix || lastSeen.time > fix.time) && (!operation || time - lastSeen.time < 5)) fix = lastSeen;
     const noise = operation && director?.heard(id, time);
     if (noise && (!fix || noise.time >= fix.time)) fix = noise;
@@ -335,7 +324,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
       }
       if (time >= nextRoute) {
         if (checkedSector && distance(checkedSector, destination) > 16) checkedSector = undefined;
-        let goal = (state.squad && !ranger) || checkedSector ? destination : crossing ?? (distance(self, destination) > 40
+        let goal = ((state.squad || report) && !ranger) || checkedSector ? destination : crossing ?? (distance(self, destination) > 40
           ? approach(self, destination, state, standoff + 16) : destination);
         if (report && responders && responders.length > 1 && !visible && !checkedSector && distance(self, destination) > 24) {
           const flanker = responders.find(p => specialist(p)?.role === 'navigator') ?? responders.at(-1);

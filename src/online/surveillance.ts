@@ -314,8 +314,9 @@ export function createSurveillance() {
         }
         lastLock = time;
         state.huntReport = { x: player.x, z: player.z, time };
-        if (state.hunters?.length !== 3 || !state.hunters.every(id => state.players.some(p => p.id === id && p.lives))) {
-          dispatch(state, player, 3);
+        const responders = Math.min(3, state.players.length - 1);
+        if (state.hunters?.length !== responders || !state.hunters.every(id => state.players.some(p => p.id === id && p.lives))) {
+          dispatch(state, player, responders);
         }
       } else if (state.huntReport) {
         const hasContact = time - lastLock < LOST_SECONDS - 1e-7;

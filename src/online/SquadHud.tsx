@@ -2,6 +2,7 @@ import type { OnlineSnapshot } from './protocol';
 import { nextSquadPower } from './delhiSquad';
 import { AMBUSH_THRESHOLD } from './infantryTactics';
 import { specialist } from './squadRoles';
+import { droneCount } from './surveillance';
 
 const roster = (state: OnlineSnapshot) => state.players.slice(1).map(p => specialist(p.id)!);
 
@@ -57,16 +58,14 @@ export function SquadDebrief({ snapshot }: { snapshot: OnlineSnapshot }) {
   const power = snapshot.squadPower ?? 1;
   const next = nextSquadPower(power, snapshot.winner);
   const won = snapshot.winner === 'p1';
-  if (snapshot.duelRole) return <p className="squad-debrief">
-    Next rival: {snapshot.nextRival}. {won ? 'The specialists evolve for the next generation.'
-      : !snapshot.winner ? 'Replay this generation at the same difficulty.'
-      : next < power ? 'Retry this generation at reduced difficulty.'
-      : 'Retry this generation at minimum AI power.'}
-    <strong>AI power · {powerLabel(power)}{next !== power && ' → ' + powerLabel(next)}</strong>
-  </p>;
+  const nextFleet = droneCount((snapshot.generation ?? 1) + 1);
   return <p className="squad-debrief">
-    {won ? `Next: 1v${snapshot.players.length}. +5% player power, +1 smoke and +1 flash.${snapshot.infantry && (snapshot.generation ?? 1) % 2 === 0 ? ' +1 rocket.' : ''}`
+    {snapshot.duelRole && <>Next rival: {snapshot.nextRival}. </>}
+    {won ? <>{!snapshot.duelRole && <>Next: 1v{snapshot.players.length}. </>}
+      {nextFleet} drones, including a new fast roamer. +5% player power, +1 smoke and +1 flash.
+      {snapshot.infantry && (snapshot.generation ?? 1) % 2 === 0 && ' +1 rocket.'}</>
       : !snapshot.winner ? 'Draw. Replay this generation at the same difficulty.'
+      : snapshot.duelRole ? (next < power ? 'Retry this generation at reduced difficulty.' : 'Retry this generation at minimum AI power.')
       : next < power ? 'Retry this generation against the same squad with slower reactions and less accurate fire.'
       : 'Retry this generation at minimum AI power. The squad keeps its current traits.'}
     <strong>AI power · {powerLabel(power)}{next !== power && ' → ' + powerLabel(next)}</strong>

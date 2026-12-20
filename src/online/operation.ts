@@ -52,7 +52,7 @@ export function deployOperation(state: OnlineSnapshot) {
     player.yaw = player.bodyYaw = yaw.length ? rng.pick(yaw) : Math.atan2(spot.x, spot.z);
     // Crowded generations can run out of occluded positions. Start an
     // exposed guard looking down the other lane, not at the insertion point.
-    if (state.squad && !safe) {
+    if (!safe) {
       const self = state.players[0];
       const toward = Math.atan2(spot.x - self.x, spot.z - self.z);
       if (Math.cos(player.yaw - toward) > .5) {

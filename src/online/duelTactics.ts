@@ -6,6 +6,7 @@ import { delhiVisible, infantryLaneClear } from './delhiNavigation';
 import { grenadeCanReach } from './infantryGrenade';
 import { DELHI_SWEEP_SECONDS, type OnlineInput, type OnlinePlayer, type OnlineSnapshot } from './protocol';
 import { TANK_RADIUS } from './simulation';
+import { canSquadFlash } from './squadFlash';
 
 type Role = NonNullable<OnlineSnapshot['duelRole']>;
 type Contact = XzPoint & { time: number };
@@ -62,7 +63,7 @@ export function duelUtility(role: Role, seed: number) {
     if (state.time < ready || state.time - contact.time > DELHI_SWEEP_SECONDS) return false;
     const range = distance(self, contact);
     const arc = !!self.infantry && range < 30 && range >= 6 && grenadeCanReach(self, contact, state.buildings);
-    const flash = self.flash && (arc || (visible && range >= 10 && range < 36))
+    const flash = self.flash && canSquadFlash(state) && (arc || (visible && range >= 10 && range < 36))
       && (!visible || shots || role === 'artillery' || role === 'navigator');
     const smoke = self.smoke && visible && range >= 34 && range < 105
       && (self.infantry?.reload || (shots >= smokeAfter && (self.smoke === 2 || self.lives <= (self.infantry ? 45 : 2))));

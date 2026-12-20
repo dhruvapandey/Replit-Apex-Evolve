@@ -113,7 +113,8 @@ export function createStealthDirector() {
       inContact = false;
       state.alarm = 0;
       delete state.guardSight;
-      if (state.squad) surveillance.reset(state);
+      // Every local Delhi operation has an air patrol, even with just one rival.
+      surveillance.reset(state);
     },
     update(state: OnlineSnapshot, dt: number) {
       if (!state.operation || (state.phase !== 'playing' && state.phase !== 'finished')) return;
@@ -126,7 +127,7 @@ export function createStealthDirector() {
           : event.weapon === 'pistol' ? 50
           : event.weapon === 'bazooka' || event.weapon === 'cannon' || event.weapon === 'mortar' ? 128 : 0;
         if (!radius) continue;
-        if (state.squad && radius >= 50) surveillance.hear(event, time);
+        if (radius >= 50) surveillance.hear(event, time);
         for (const p of players) {
           if (p.id !== 'p1' && p.lives && Math.hypot(p.x - event.x, p.z - event.z) <= radius) {
             heard.set(p.id, { x: event.x, z: event.z, time });
@@ -138,7 +139,7 @@ export function createStealthDirector() {
       // Snap away fractional tick drift so both the HUD and the pursuit stop on time.
       const seconds = Math.round(remaining);
       state.alarm = Math.abs(remaining - seconds) < 1e-8 ? seconds : remaining;
-      if (state.squad && state.phase === 'playing') {
+      if (state.phase === 'playing') {
         const player = players[0];
         const guardSight = players.some(p => p.id !== 'p1' && p.lives > 0 && canSpot(p, player, state));
         state.guardSight = guardSight;
@@ -177,7 +178,7 @@ export function createStealthDirector() {
           // Reports during a lockdown count as seen, but never prolong or queue another alarm.
           if (!wasAlerted && !state.alarm) {
             state.alarm = ALARM_SECONDS;
-            if (state.squad) surveillance.report(state, p);
+            surveillance.report(state, p);
           }
         }
       }

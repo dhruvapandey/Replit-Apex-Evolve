@@ -481,8 +481,7 @@ export class OnlineSimulation {
       return;
     }
     if (this.state.phase !== 'playing') return;
-    const operationSquad = this.state.operation && this.state.squad;
-    if (operationSquad) advanceSquadFlash(this.state, FIXED_STEP);
+    if (this.state.operation) advanceSquadFlash(this.state, FIXED_STEP);
     const movement = this.state.players.map((player) => {
       const received = this.inputs.get(player.id);
       const fresh = received && this.state.time - received.at <= ONLINE_INPUT_TIMEOUT + EPSILON;
@@ -553,7 +552,7 @@ export class OnlineSimulation {
     for (const { player, fireInput: requested, smokeInput, flashInput, residual } of movement) {
       if (player.lives <= 0) continue;
       const blind = player.blind > 0;
-      if (blind && (!operationSquad || player.id !== 'p1' || !requested || requested.weapon === 'knife')) continue;
+      if (blind && (!this.state.operation || player.id !== 'p1' || !requested || requested.weapon === 'knife')) continue;
       const fireInput = blind && requested ? blindFire(requested, this.state.tick, player.blind) : requested;
       if (fireInput) {
         if (player.infantry && isInfantryWeapon(fireInput.weapon) && player.cannonCooldown <= EPSILON) {
@@ -725,7 +724,7 @@ export class OnlineSimulation {
     if (roof) consider(roof.t, { building: roof.id });
     const car = carHit(this.state.cars, from, to);
     if (car) consider(car.t, { car: car.car });
-    if (owner === 'p1' && this.state.operation && this.state.squad && this.state.drones
+    if (owner === 'p1' && this.state.operation && this.state.drones
       && weapon !== 'smoke' && weapon !== 'flash' && weapon !== 'knife') {
       for (const drone of this.state.drones) {
         consider(droneIntersection(from, to, drone), { drone });
@@ -844,7 +843,7 @@ export class OnlineSimulation {
       this.event('smoke', blast, { owner: projectile.owner, weapon: 'smoke', ...(affected ? { affected } : {}) });
     } else {
       let affected = 0;
-      const squadFlash = this.state.operation && this.state.squad && projectile.owner !== 'p1';
+      const squadFlash = this.state.operation && projectile.owner !== 'p1';
       // A throw already in flight when a search starts still counts.
       if (squadFlash && isSquadAlert(this.state)) this.state.alarmFlashUsed = true;
       for (const player of this.state.players) {

@@ -4,7 +4,27 @@ export const sequence = ['insertion', 'gps', 'cover', 'drone', 'escape'] as cons
 export type BriefingShot = typeof sequence[number];
 export type BriefingFrame = { shot: BriefingShot; paused: boolean };
 
+// A duel ends when the only rival falls, so there's no body or wreck to hide.
+const duelSequence = ['gps', 'drone', 'escape'] as const;
+export function briefingSequence(squad: boolean): readonly BriefingShot[] {
+  return squad ? sequence : duelSequence;
+}
+
 export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolean, enemies: number) {
+  // Only the GPS transmission applies to a lone rival. Don't play squad
+  // recordings about finding bodies or sending three hunters into a duel.
+  if (enemies === 1 && shot === 'drone') return {
+    title: 'Watch the sky',
+    clip: null,
+    line: 'Four drones. One in each sector. If a drone or your rival spots you, the alarm sounds. Shoot a drone down and it stays down for the round.',
+    hint: infantry ? 'Hide under solid roof panels   /   Avoid skylights' : 'Break sight behind buildings   /   Deploy smoke',
+  };
+  if (enemies === 1 && shot === 'escape') return {
+    title: 'Break contact',
+    clip: null,
+    line: 'A red beam means your rival has your position. Get off that street, Kite. Let them search the spot you just left.',
+    hint: 'Break line of sight   /   Stay hidden for ' + LOST_SECONDS + ' seconds',
+  };
   const strength = enemies === 8 ? 'Eight' : String(enemies);
   switch (shot) {
     case 'insertion': return {
@@ -15,7 +35,7 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
       hint: 'Objective   /   Eliminate ' + enemies + ' ' + (infantry ? 'hostiles' : 'tanks') + ' undetected',
     };
     case 'gps': return {
-      title: 'Eyes on Delhi',
+      title: enemies === 1 ? 'One target' : 'Eyes on Delhi',
       clip: 'gps',
       line: 'See that gold arrow? That’s you. We’ve tapped their radios, so your GPS tracks every patrol. Watch where they’re looking, then mark your route.',
       hint: touch ? 'Tap to plot a route   /   Tap the map in combat' : 'Click to plot a route   /   M opens the map in combat',

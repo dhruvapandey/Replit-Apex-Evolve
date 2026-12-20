@@ -5,8 +5,8 @@ import { canSquadFlash } from './squadFlash';
 import { DELHI_HIDEOUTS, HIDEOUT_ROOF, intactHideouts } from '../game/delhiHideouts';
 
 const dt = 1 / ONLINE_TICK_RATE;
-function deploy(infantry = true, squad = true) {
-  const game = new OnlineSimulation('SKYLINE', 'delhi', squad, infantry, 1);
+function deploy(infantry = true, squad = true, operation = true) {
+  const game = new OnlineSimulation('SKYLINE', 'delhi', squad, infantry, operation ? 1 : undefined);
   const state = game.state;
   for (let i = 1; i <= (squad ? 9 : 2); i++) {
     game.join(`p${i}`, 'Rival');
@@ -219,8 +219,18 @@ it('applies the same recovery and blind fire to Delhi Evolve tanks', () => {
   expect(me.flashImmunity).toBe(8);
 });
 
-it('leaves duel flash rules unchanged', () => {
-  const { game, me, state, detonate } = deploy(true, false);
+it.each([true, false])('protects AI Duel players from repeat flashes (infantry %s)', infantry => {
+  const { me, state, detonate } = deploy(infantry, false);
+  state.alarm = 10;
+  detonate();
+  expect(me.blind).toBe(1.5);
+  expect(me.flashImmunity).toBe(8);
+  expect(state.alarmFlashUsed).toBe(true);
+  expect(canSquadFlash(state)).toBe(false);
+});
+
+it('leaves online duel flash rules unchanged', () => {
+  const { game, me, state, detonate } = deploy(true, false, false);
   detonate();
   expect(me.blind).toBe(5);
   expect(me.flashImmunity).toBeUndefined();

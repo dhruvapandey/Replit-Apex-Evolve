@@ -205,7 +205,7 @@ export function CityMap({
             </>}
         </g>)}
       {!randomizedPreview && <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
-        {!(live && squad) && <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>}
+        {!live && <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>}
         <path d="M0 -15 11 11 0 6 -11 11Z" stroke="#191a17" fill="#ffbf32" strokeWidth="2"
           transform={cover ? (expanded ? 'scale(.56)' : 'scale(.8)') : undefined}/>
       </g>}
