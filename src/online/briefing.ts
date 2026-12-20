@@ -4,6 +4,22 @@ export const sequence = ['insertion', 'gps', 'cover', 'drone', 'escape'] as cons
 export type BriefingShot = typeof sequence[number];
 export type BriefingFrame = { shot: BriefingShot; paused: boolean };
 
+// Start each highlight on the matching phrase in Rao's two GPS recordings.
+const drones = 'Those yellow symbols that look like butterflies? They’re drones. Stay out of their beams.';
+const mapScripts = {
+  gps: [
+    { focus: 'player', at: 0, text: 'You see that gold arrow? That’s you.' },
+    { focus: 'patrol', at: 2.48, text: 'The coloured dots on your GPS are enemy patrols. The cones show where they’re looking.' },
+    { focus: 'drone', at: 8.4, text: drones },
+  ],
+  'duel-gps': [
+    { focus: 'player', at: 0, text: 'Kite, Rao here. Just one target today. That gold arrow on your map? That’s you.' },
+    { focus: 'patrol', at: 5.6, text: 'The red dot is your rival. The cone shows where they’re looking.' },
+    { focus: 'drone', at: 9.5, text: drones },
+  ],
+} as const;
+export type MapFocus = typeof mapScripts.gps[number]['focus'];
+
 // A duel ends when the only rival falls, so there's no body or wreck to hide.
 const duelSequence = ['gps', 'drone', 'escape'] as const;
 export function briefingSequence(squad: boolean): readonly BriefingShot[] {
@@ -32,14 +48,16 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
         + strength + ' hostiles are still out on patrol. Take them out, one at a time. And keep it quiet.',
       hint: 'Objective   /   Eliminate ' + enemies + ' ' + (infantry ? 'hostiles' : 'tanks') + ' undetected',
     };
-    case 'gps': return {
-      title: enemies === 1 ? 'One target' : 'Eyes on Delhi',
-      clip: enemies === 1 ? 'duel-gps' : 'gps',
-      line: enemies === 1
-        ? 'Kite, Rao here. Just one target today. That gold arrow on your map? That’s you. We’ve got a live fix on your rival. Watch which way they’re facing.'
-        : 'You see that gold arrow? That’s you. We’ve tapped their radios. Your GPS tracks every patrol. Watch which way they’re facing, then mark your route.',
-      hint: touch ? 'Tap to plot a route   /   Tap the map in combat' : 'Click to plot a route   /   M opens the map in combat',
-    };
+    case 'gps': {
+      const clip = enemies === 1 ? 'duel-gps' : 'gps';
+      const cues = mapScripts[clip];
+      return {
+        title: enemies === 1 ? 'One target' : 'Eyes on Delhi',
+        clip, cues,
+        line: cues.map(cue => cue.text).join(' '),
+        hint: touch ? 'Tap to plot a route   /   Tap the map in combat' : 'Click to plot a route   /   M opens the map in combat',
+      };
+    }
     case 'cover': return infantry ? {
       title: 'Leave no trace',
       clip: 'cover',

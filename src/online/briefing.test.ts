@@ -5,6 +5,15 @@ import { OnlineSimulation } from './simulation';
 import { operationRoster } from './squadRoles';
 import { droneFan, LOST_SECONDS } from './surveillance';
 
+it.each([1, 8])('matches the GPS explanation to the markers for %i enemies', enemies => {
+  const { cues, line } = briefingCue('gps', true, false, enemies);
+  expect(cues?.map(cue => cue.focus)).toEqual(['player', 'patrol', 'drone']);
+  expect(cues?.map(cue => cue.at)).toEqual(enemies === 1 ? [0, 5.6, 9.5] : [0, 2.48, 8.4]);
+  expect(line).toContain('gold arrow');
+  expect(line).toContain(enemies === 1 ? 'red dot is your rival' : 'enemy patrols');
+  expect(line).toMatch(/butterflies.*drones/);
+});
+
 it('has a recorded line for each opening scene and never voices a stale enemy count', () => {
   const files = import.meta.glob('/public/briefing/*.mp3', { query: '?url' });
   for (const infantry of [true, false]) {

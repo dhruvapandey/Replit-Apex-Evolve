@@ -8,6 +8,26 @@ import { SquadDebrief } from './SquadHud';
 import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 describe('Delhi radar', () => {
+  it.each([true, false])('anchors the GPS spotlight to the real spawn, then highlights only the named group (squad %s)', squad => {
+    const game = new OnlineSimulation('GPS', 'delhi', squad, true, 1);
+    game.join('p1', 'You');
+    if (squad) for (const unit of operationRoster(1)) game.join(unit.id, unit.name);
+    else game.join('p2', 'Rival');
+    const snapshot = game.snapshot();
+    snapshot.operation = true;
+    Object.assign(snapshot.players[0], { x: -169, z: -158, yaw: Math.PI / 2 });
+    snapshot.drones = [{ id: 0, mode: 'patrol', x: 85, y: 9, z: 37, yaw: 0, range: 40,
+      halfAngle: .42, hp: 40, tracking: false }];
+    const map = (focus?: 'player' | 'patrol' | 'drone') => renderToStaticMarkup(
+      <CityMap expanded snapshot={snapshot} briefingFocus={focus}/>);
+    expect(map('player')).toContain('class="map-you" transform="translate(-169 -158)"');
+    expect(map('player')).toContain('>YOU</text>');
+    expect(map('player')).toContain('translate(-169 -158) rotate(-90)');
+    expect(map('patrol').match(/r="10" stroke=/g)).toHaveLength(squad ? 8 : 1);
+    expect(map('drone')).toContain('cx="85" cy="37" r="14"');
+    expect(map()).not.toMatch(/data-focus|map-you|map-locators/);
+  });
+
   it.each([false, true])('draws all active aircraft and beams, showing detection immediately (squad %s)', squad => {
     const game = new OnlineSimulation('RADAR', 'delhi', squad, true, 1);
     game.join('p1', 'You');

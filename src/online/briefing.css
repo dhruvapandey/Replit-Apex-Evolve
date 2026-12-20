@@ -49,6 +49,28 @@
 .brief-map { position:relative; width:min(38vw, 61vh); margin:0 auto; }
 .brief .brief-map .city-map.expanded { width:100%; outline-color:#ffe6b999; }
 .brief .brief-map button { width:100%; position:absolute; color:var(--gold); background:#101316ed; }
+.brief-copy .speaking { color:#ffcf69; }
+.brief-map .map-you { font:700 18px var(--label); letter-spacing:1px; }
+/* Let only the locator breathe past the map edge, never the sight polygons. */
+.brief-map [data-focus=player] svg { overflow:visible; }
+.brief-map [data-focus=player] > b { visibility:hidden; }
+.brief-map .map-you, .brief-map .map-locators { filter:drop-shadow(0 1px 2px #000b); }
+.brief-map .city-names { opacity:.65; }
+.brief-map [data-focus=player] :is(.drone-cone, .sight-cone, .map-drone, .map-contact, .city-callsign),
+.brief-map [data-focus=patrol] :is(.drone-cone, .map-drone),
+.brief-map [data-focus=drone] :is(.sight-cone, .city-callsign, .map-contact) { opacity:.28; }
+.brief-map [data-focus=patrol] .map-contact { r:6.5px; }
+.brief-map [data-focus=drone] .map-drone { stroke-width:2.7; }
+@media (prefers-reduced-motion:no-preference) {
+  .brief-map .map-ping, .brief-map .map-locators circle {
+    transform-box:fill-box; transform-origin:center;
+    animation:map-ping 1.45s ease-out infinite;
+  }
+  .brief-map [data-focus=player] .map-player { animation:map-point 1.45s ease-in-out infinite; }
+  .brief-map[data-paused=true] :is(.map-ping, .map-locators circle, .map-player) { animation-play-state:paused; }
+}
+@keyframes map-ping { from { transform:scale(1); opacity:1; } to { transform:scale(1.9); opacity:0; } }
+@keyframes map-point { 0%, 100% { transform:scale(.9); } 40% { transform:scale(1.16); } }
 .brief footer { border-top:1px solid #fff4; padding-top:2vh; font-variant-numeric:tabular-nums; }
 .brief-track { display:flex; gap:6px; margin-right:auto; flex:0 1 32vw; }
 .brief-track i { background:#fff4; height:3px; flex:1; }

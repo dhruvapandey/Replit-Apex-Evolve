@@ -33,7 +33,9 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
   const sequence = briefingSequence(!!snapshot.squad);
   const index = sequence.indexOf(shot);
   const next = sequence[index + 1];
-  const { title, line, hint, clip } = briefingCue(shot, !!snapshot.infantry, touch, snapshot.players.length - 1);
+  const { title, line, hint, clip, cues } = briefingCue(shot, !!snapshot.infantry, touch, snapshot.players.length - 1);
+  const [cueIndex, setCueIndex] = useState(0);
+  const cue = cues?.[cueIndex];
   const advance = () => next ? onFrame({ shot: next, paused }) : onFinish(true);
   const previous = () => { if (index) onFrame({ shot: sequence[index - 1], paused }); };
 
@@ -45,9 +47,15 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
 
   useEffect(() => {
     const player = radio.current;
+    if (!cues) setCueIndex(0);
     if (!player || paused) return;
     if (!quiet) player.preload(clip);
-    const reading = Math.max(6000, line.split(/\s+/).length * 340);
+    const reading = Math.max(6000, line.split(/\s+/).length * 340, cues ? cues[2].at * 1000 + 5000 : 0);
+    let cueTimers: number[] = [];
+    const captionsOnly = (elapsed: number) => {
+      if (cues) cueTimers = cues.slice(1).map(({ at }, i) =>
+        window.setTimeout(() => setCueIndex(i + 1), Math.max(0, at * 1000 - elapsed)));
+    };
     let advanceTimer: number;
     const schedule = (delay: number) => {
       if (!next) return; // The last scene waits for an explicit start.
@@ -56,14 +64,21 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
     };
     const play = () => {
       window.clearTimeout(lead);
+      cueTimers.forEach(window.clearTimeout);
+      setCueIndex(0);
       setBlocked(false);
-      if (quiet) return schedule(reading);
+      if (quiet) {
+        captionsOnly(0);
+        return schedule(reading);
+      }
       const start = performance.now();
       schedule(Math.max(20000, reading * 2)); // Watchdog for stalled media.
       player.transmit(clip, result => {
         setBlocked(result === 'blocked');
-        schedule(Math.max(result === 'ended' ? 650 : 0, reading - (performance.now() - start)));
-      });
+        const elapsed = performance.now() - start;
+        if (result !== 'ended') captionsOnly(elapsed);
+        schedule(Math.max(result === 'ended' ? 650 : 0, reading - elapsed));
+      }, cues ? seconds => setCueIndex(seconds >= cues[2].at ? 2 : seconds >= cues[1].at ? 1 : 0) : undefined);
     };
     const lead = window.setTimeout(play, index ? 350 : 1000);
     // An autoplay retry must call play() directly during the user's gesture.
@@ -72,9 +87,10 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
       retry.current = null;
       window.clearTimeout(lead);
       window.clearTimeout(advanceTimer);
+      cueTimers.forEach(window.clearTimeout);
       player.stop();
     };
-  }, [index, line, clip, next, paused, quiet, onFrame]);
+  }, [index, line, clip, cues, next, paused, quiet, onFrame]);
 
   useEffect(() => {
     function visibility() {
@@ -115,11 +131,12 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
       <div key={shot} className="brief-copy" aria-live="polite">
         <div className="brief-call"><Radio/> Commander Rao <i/> Kite</div>
         <h1>{title}</h1>
-        <p>{line}</p>
+        <p>{cues ? cues.map(({ focus, text }) =>
+          <span key={focus} className={cue?.focus === focus ? 'speaking' : undefined}>{text} </span>) : line}</p>
         <div className="brief-hint">{hint}</div>
       </div>
-      {shot === 'gps' && <aside className="brief-map">
-        <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} touch={touch} onPin={onPin}/>
+      {shot === 'gps' && <aside className="brief-map" data-paused={paused}>
+        <CityMap expanded briefingFocus={cue?.focus} snapshot={snapshot} playerId={playerId} waypoint={waypoint} touch={touch} onPin={onPin}/>
         {waypoint && <button type="button" onClick={() => onPin()}>Route marked · Clear pin</button>}
       </aside>}
     </div>

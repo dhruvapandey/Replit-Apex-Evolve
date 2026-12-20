@@ -12,7 +12,7 @@ export function createBriefingRadio() {
   function stop() {
     pending = undefined;
     if (!audio) return;
-    audio.onended = audio.onerror = null;
+    audio.onended = audio.onerror = audio.ontimeupdate = null;
     audio.pause();
   }
 
@@ -28,7 +28,8 @@ export function createBriefingRadio() {
         audio.preload = 'auto';
       }
       if (loaded !== clip || audio.error) {
-        audio.src = `${import.meta.env.BASE_URL}briefing/${clip}.mp3?v=rao-in-1`;
+        const revision = clip === 'gps' || clip === 'duel-gps' ? 2 : 1;
+        audio.src = `${import.meta.env.BASE_URL}briefing/${clip}.mp3?v=rao-in-${revision}`;
         loaded = clip;
       }
       return audio;
@@ -38,7 +39,7 @@ export function createBriefingRadio() {
     }
   }
 
-  function transmit(clip: string | null, notify: (result: Playback) => void) {
+  function transmit(clip: string | null, notify: (result: Playback) => void, onProgress?: (seconds: number) => void) {
     stop();
     if (disposed) return;
     const player = preload(clip);
@@ -54,6 +55,9 @@ export function createBriefingRadio() {
       finish(error instanceof Error && error.name === 'NotAllowedError' ? 'blocked' : 'unavailable');
     player.onended = () => { if (player.ended) finish('ended'); };
     player.onerror = () => { if (player.error) finish('unavailable'); };
+    if (onProgress) player.ontimeupdate = () => {
+      if (pending === finish && loaded === clip) onProgress(player.currentTime);
+    };
     try {
       player.currentTime = 0;
       void player.play()?.catch(failed);

@@ -8,12 +8,14 @@ import { delhiRoute } from './delhiNavigation';
 import { DELHI_SWEEP_SECONDS, SQUAD_IDS, type OnlineSnapshot, type PlayerId, type SurveillanceDrone } from './protocol';
 import { INFANTRY_SPAWNS, SQUAD_SPAWNS } from './simulation';
 import { HUNTER_ORDER, specialist } from './squadRoles';
+import type { MapFocus } from './briefing';
 import './map.css';
 
 type Props = {
   snapshot?: OnlineSnapshot;
   playerId?: PlayerId;
   expanded?: boolean;
+  briefingFocus?: MapFocus;
   previewInfantry?: boolean;
   previewSquad?: boolean;
   previewDuel?: boolean;
@@ -75,9 +77,10 @@ function labelPositions(points: XzPoint[], self: XzPoint, cover: boolean, waypoi
 }
 
 export function CityMap({
-  snapshot, playerId = 'p1', expanded, waypoint, onPin, touch, previewInfantry = false, previewSquad = false, previewDuel = false,
+  snapshot, playerId = 'p1', expanded, briefingFocus, waypoint, onPin, touch, previewInfantry = false, previewSquad = false, previewDuel = false,
 }: Props) {
   const grid = useId();
+  const cropSight = briefingFocus === 'player' ? 'url(#' + grid + '-bounds)' : undefined;
   const squad = snapshot ? snapshot.squad : previewSquad;
   const cover = snapshot ? hasHideouts(snapshot) : (previewSquad || previewDuel) && previewInfantry;
   const names = cover ? coverDistricts : districts;
@@ -131,12 +134,14 @@ export function CityMap({
     const path = delhiRoute(self, target, snapshot?.buildings, cover);
     if (path.length) onPin(path[path.length - 1]);
   };
-  return <div className={'city-map' + (expanded ? ' expanded' : '')}>
+  return <div className={'city-map' + (expanded ? ' expanded' : '')} data-focus={briefingFocus}>
     <svg viewBox="-176 -176 352 352" onClick={pick} style={{cursor:onPin?'crosshair':undefined}}
       role="img" aria-label={'Delhi street map. ' + (randomizedPreview ? '' : snapshot ? 'You are the gold arrow. ' : 'The gold arrow marks your start. ') + description}>
       <defs><pattern id={grid} width={44} height={44} patternUnits="userSpaceOnUse">
         <path d="M0 44V0H44" stroke="#fff" opacity=".18" fill="none" strokeWidth="1"/>
-      </pattern></defs>
+      </pattern>
+        {cropSight && <clipPath id={grid + '-bounds'}><rect x="-176" y="-176" width={size} height={size}/></clipPath>}
+      </defs>
       <rect x="-176" y="-176" width={size} height={size} fill="#202527"/>
       <path d="M-18 -176V176H18V-176" fill="#24516b" stroke="#71a1b6" strokeWidth="1"/>
       {DELHI_ARENA.bridges.map(b => <rect key={b.minZ} x={-19} y={b.minZ} width={38} height={b.maxZ-b.minZ} fill="#a3a9a2"/>)}
@@ -155,7 +160,7 @@ export function CityMap({
       {live && snapshot.players.slice(1).map(p => {
         const fan = sightFan(p, snapshot, expanded ? 30 : 12);
         const tint = snapshot.hunters?.includes(p.id) ? '#ff5540' : squad ? specialist(p.id)?.color : '#ff7656';
-        return fan.length > 0 && <polygon className="sight-cone" key={p.id} fill={tint} fillOpacity=".32"
+        return fan.length > 0 && <polygon className="sight-cone" key={p.id} clipPath={cropSight} fill={tint} fillOpacity=".32"
           stroke={tint} strokeOpacity=".8" strokeWidth={expanded ? .65 : 1.25} strokeLinejoin="round"
           points={fan.map(v => v.x.toFixed(1) + ',' + v.z.toFixed(1)).join(' ')}/>;
       })}
@@ -169,7 +174,7 @@ export function CityMap({
         stroke={waypoint ? '#7ce4ff' : '#ffd26b'} strokeWidth={expanded ? 2.3 : 4} strokeDasharray="7 4"/>}
       {waypoint && pin && <path transform={'translate('+pin.x+' '+pin.z+')'} d="M0 -8 7 0 0 8 -7 0Z" fill="#7ce4ff" stroke="#0a1721" strokeWidth="2"/>}
       {snapshot && drones?.map(drone => <g key={drone.id} stroke={beamColor(drone)}>
-        <polygon className="drone-cone" fill={beamColor(drone)} fillOpacity=".56"
+        <polygon className="drone-cone" clipPath={cropSight} fill={beamColor(drone)} fillOpacity=".56"
           strokeWidth={expanded ? 1.25 : 2.6} strokeLinejoin="round"
           points={droneFan(snapshot, drone, expanded ? 48 : 16).map(p => p.x.toFixed(1) + ',' + p.z.toFixed(1)).join(' ')}/>
         {litSkylights(snapshot, drone).map((rect, i) => <rect key={i} className="skylight-scan" x={rect.minX}
@@ -179,7 +184,7 @@ export function CityMap({
       {!live && (!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
         r={13 + age*7} stroke={unit?.color ?? '#ff5543'} strokeWidth="3"
         opacity={Math.max(0,1-age/DELHI_SWEEP_SECONDS)} fill="none"/>)}
-      {markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
+      {markers.map(({ id, x, z, unit }) => <circle key={id} className="map-contact" cx={x} cy={z}
         r={live ? expanded ? 5 : 6 : expanded ? 6 : 9} fill={unit?.color ?? '#ff493c'} stroke={unit ? '#101416' : '#ffded4'} strokeWidth="1.7"/>)}
       {markers.filter(m => snapshot?.hunters?.includes(m.id) || m.id === hunterId).map(hunter =>
         <g key={hunter.id} transform={'translate('+hunter.x+' '+hunter.z+')'} fill="none">
@@ -204,10 +209,17 @@ export function CityMap({
               {[-1,1].flatMap(x => [-1,1].map(z => <circle key={x+3*z} cx={5*x} cy={5*z} r="3.5"/>))}
             </>}
         </g>)}
+      {briefingFocus && <g pointerEvents="none" fill="none" strokeWidth="1.7" className="map-locators">
+        {briefingFocus === 'patrol' && markers.map(({ id, x, z, unit }) =>
+          <circle key={id} cx={x} cy={z} r="10" stroke={unit?.color ?? '#ff6d56'}/>)}
+        {briefingFocus === 'drone' && drones?.map(({ id, x, z }) =>
+          <circle key={id} cx={x} cy={z} r="14" stroke="#ffdf44"/>)}
+      </g>}
+      {briefingFocus === 'player' && <PlayerLocator x={self.x} z={self.z}/>}
       {!randomizedPreview && <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
         {!live && <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>}
-        <path d="M0 -15 11 11 0 6 -11 11Z" stroke="#191a17" fill="#ffbf32" strokeWidth="2"
-          transform={cover ? (expanded ? 'scale(.56)' : 'scale(.8)') : undefined}/>
+        <path className="map-player" d="M0 -15 11 11 0 6 -11 11Z" stroke="#191a17" fill="#ffbf32" strokeWidth="2"
+          transform={briefingFocus === 'player' ? undefined : cover ? (expanded ? 'scale(.56)' : 'scale(.8)') : undefined}/>
       </g>}
     </svg>
     <b>N</b>
@@ -216,4 +228,18 @@ export function CityMap({
         : live ? <span>LIVE SIGHT</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
     </div>}
   </div>;
+}
+
+// Keep the tag upright and toward the map interior, even at a corner spawn.
+function PlayerLocator({ x, z }: XzPoint) {
+  const dx = Math.max(-145, Math.min(145, x)) - x;
+  const dy = z > 0 ? -42 : 42;
+  return <g className="map-you" transform={`translate(${x} ${z})`} pointerEvents="none"
+    fill="#ffbf32" stroke="#ffbf32" strokeWidth="2">
+    <circle className="map-ping" r="19" fill="none"/>
+    <line x2={dx} y2={dy} strokeWidth="3"/>
+    <circle r="18" fill="#101416" />
+    <rect x={dx - 27} y={dy - 12} width="54" height="24" rx="3" stroke="#101416"/>
+    <text x={dx} y={dy + 6} fill="#101416" stroke="none" textAnchor="middle">YOU</text>
+  </g>;
 }

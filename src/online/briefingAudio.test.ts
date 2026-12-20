@@ -16,6 +16,7 @@ function fixture() {
     error = false;
     onended?: () => void;
     onerror?: () => void;
+    ontimeupdate?: () => void;
     play = vi.fn(() => Promise.resolve());
     pause = vi.fn();
     removeAttribute = vi.fn();
@@ -42,10 +43,37 @@ it('preloads the bundled MP3 without playing, then switches scenes on one elemen
   expect(notify).toHaveBeenCalledExactlyOnceWith('ended');
   audio.ended = false;
   radio.transmit('gps', notify);
-  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/gps.mp3?v=rao-in-1');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/gps.mp3?v=rao-in-2');
   expect(constructor).toHaveBeenCalledOnce();
   expect(audio.play).toHaveBeenCalledTimes(2);
   radio.dispose();
+});
+
+it('tracks actual playback seconds only for the current transmission, including replay of the same clip', () => {
+  const { radio, audio, notify } = fixture();
+  const progress = vi.fn();
+  radio.transmit('duel-gps', notify, progress);
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-gps.mp3?v=rao-in-2');
+  const previous = audio.ontimeupdate!;
+  audio.currentTime = 2.75;
+  previous();
+  expect(progress).toHaveBeenCalledExactlyOnceWith(2.75);
+  radio.transmit('duel-gps', notify, progress);
+  previous();
+  audio.currentTime = .25;
+  const current = audio.ontimeupdate!;
+  current();
+  expect(progress.mock.calls).toEqual([[2.75], [.25]]);
+  radio.stop();
+  expect(audio.ontimeupdate).toBeNull();
+  current();
+  radio.transmit('duel-drone', notify, progress);
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-drone.mp3?v=rao-in-1');
+  const last = audio.ontimeupdate!;
+  radio.dispose();
+  expect(audio.ontimeupdate).toBeNull();
+  last();
+  expect(progress).toHaveBeenCalledTimes(2);
 });
 
 it('reports blocked autoplay so a user can retry in a click handler', async () => {
