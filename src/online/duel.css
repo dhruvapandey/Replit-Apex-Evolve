@@ -82,12 +82,10 @@
 .surveillance .city-alarm,.drone-status{display:flex;align-items:center;gap:7px;padding:6px 11px}
 .surveillance .city-alarm{background:#97251d;color:#fff2da}
 .drone-status time{color:white;min-width:2.2em;text-align:right;border-left:1px solid #ffffff45}
-.surveillance.scanning{color:#ffac52}
-.surveillance.tracked{color:#ff7563}
+.surveillance.exposed{color:#ffbd67}
+.surveillance.tracked,.surveillance.spotted{color:#ff7563}
 .surveillance.clear,.surveillance.sheltered{color:#64e3be}
 .surveillance.lost{color:#8bd9ff}
-.lock-meter{position:absolute;bottom:-4px;height:4px;left:0;right:0;background:#101517a6}
-.lock-meter i{display:block;height:100%;background:currentColor;transform-origin:left}
 .duel-shell:has(.surveillance) .mortar-alert{top:max(130px,20%)}
 @media(max-width:850px),(max-height:600px){
   .surveillance{top:70px;font-size:12px}

@@ -19,7 +19,7 @@ function deploy(infantry = true, squad = true) {
   rivals.forEach((rival, i) => Object.assign(rival, { x: 80, z: 20 * i }));
   const drone: SurveillanceDrone = {
     id: 0, mode: 'responding', x: -80, y: 9, z: 6, yaw: 0, range: 45, halfAngle: 0.4, hp: 40,
-    lock: 2, tracking: true, contact: { x: me.x, z: me.z, time: state.time },
+    tracking: true, contact: { x: me.x, z: me.z, time: state.time },
   };
   if (squad) {
     state.drones = [drone];
@@ -58,7 +58,7 @@ it.each([['rifle', 5], ['pistol', 8]] as const)('destroys a drone in exactly %s 
 it('resolves the nearest drone even out of order and preserves surviving searchers and pursuit', () => {
   const { game, state, drone, me } = deploy();
   const other = { ...drone, id: 3, z: drone.z - 2.5 };
-  const patrols = [1, 2].map(id => ({ ...drone, id, x: id * 20, mode: 'patrol' as const, tracking: false, lock: 0 }));
+  const patrols = [1, 2].map(id => ({ ...drone, id, x: id * 20, mode: 'patrol' as const, tracking: false }));
   drone.hp = 8;
   state.drones = [other, ...patrols, drone];
   state.huntReport = other.contact;

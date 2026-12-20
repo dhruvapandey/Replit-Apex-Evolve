@@ -1,4 +1,4 @@
-import { DELHI_HIDEOUTS, HIDEOUT_ROOF, hideoutBounds, hideoutPoint, type DelhiHideout } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, HIDEOUT_ROOF, hideoutBounds, hideoutPoint, hideoutSkylights, type DelhiHideout } from '../game/delhiHideouts';
 import type { Batch, Point } from './delhiGeometry';
 
 // Keep roadside trees, awnings and poles out of walkable shop courts.
@@ -53,21 +53,36 @@ function doorway(b: Batch, at: Face) {
 
 // A sheet-metal canopy with dark fascia and inset strip lights. Keep these
 // faces in the site's existing batch so the whole roof vanishes on breach.
-function canopy(trim: Batch, h: DelhiHideout, w: number, d: number) {
+function canopy(trim: Batch, h: DelhiHideout) {
   const { bottom, top } = HIDEOUT_ROOF;
   const steel = [0x577474, 0x666c68, 0x54726a][h.id % 3];
-  trim.box(h.x,(top+bottom)/2,h.z,w,top-bottom,d,0x293537);
-  trim.floor(h.x,top+.003,h.z,w,d,steel);
-  // Negative widths give downward-facing ceiling panels.
-  trim.floor(h.x,bottom-.003,h.z,-(w-.54),d-.54,0xe1d8c3);
+  for (const p of h.roofPanels) {
+    const x = (p.minX+p.maxX)/2, z = (p.minZ+p.maxZ)/2;
+    const w = p.maxX-p.minX, d = p.maxZ-p.minZ;
+    trim.box(x,(top+bottom)/2,z,w,top-bottom,d,0x293537);
+    trim.floor(x,top+.003,z,w,d,steel);
+    // Negative widths give downward-facing ceiling panels.
+    trim.floor(x,bottom-.003,z,-w,d,0xe1d8c3);
+  }
+  // Recessed weather trim around each shaft, always outside the opening.
+  for (const p of hideoutSkylights(h)) {
+    const x = (p.minX+p.maxX)/2, z = (p.minZ+p.maxZ)/2;
+    const w = p.maxX-p.minX, d = p.maxZ-p.minZ;
+    for (const s of [-1,1]) {
+      trim.floor(x+s*(w/2+.06),bottom-.01,z,-.12,d+.24,0x564c3d);
+      trim.floor(x,bottom-.01,z+s*(d/2+.06),-w,.12,0x564c3d);
+      trim.floor(x+s*(w/2+.04),top+.01,z,.08,d+.16,0xe5bf70);
+      trim.floor(x,top+.01,z+s*(d/2+.04),w,.08,0xe5bf70);
+    }
+  }
   const sideways = h.facing === 'east' || h.facing === 'west';
   const strip = (side:number, y:number, width:number, length:number, color:number, down=false) => {
     const { x, z } = hideoutPoint(h, side, 0);
     trim.floor(x, y, z, (down ? -1 : 1)*(sideways ? length : width), sideways ? width : length, color);
   };
-  for (let s=-3.5;s<=3.5;s+=.5) strip(s,top+.01,.036,h.depth,0x384d4c);
-  for (const s of [-2, 0, 2]) strip(s,bottom-.01,.09,h.depth-.5,0x55493e,true);
-  for (const s of [-1,1]) {
+  for (let s=-3.5;s<=3.5;s+=.5) if (Math.abs(s)>=1.5) strip(s,top+.01,.036,h.depth,0x384d4c);
+  for (const s of [-2, 2]) strip(s,bottom-.01,.09,h.depth-.5,0x55493e,true);
+  for (const s of [-2.8,2.8]) {
     strip(s,bottom-.012,.32,2.2,0x665f52,true);
     strip(s,bottom-.018,.22,2,0xfff7d1,true);
   }
@@ -112,7 +127,14 @@ export function hideoutArt(stone: Batch, signs: Batch, trim: Batch, sites = DELH
     const w = bounds.maxX-bounds.minX, d = bounds.maxZ-bounds.minZ;
     // The dark stone plinth clears kerbs where a court spans the pavement.
     trim.box(h.x,.09,h.z,w,.18,d,0x5d564e);
-    stone.floor(h.x,.184,h.z,w-.58,d-.58,0x968e81,[0,0,w/6,d/6]);
+    // Bake a patch of warm daylight into the same stone tiles under each
+    // opening so exposed positions read clearly even with shadows disabled.
+    const l = bounds.minX+.29, r = bounds.maxX-.29, f = bounds.maxZ-.29, n = bounds.minZ+.29;
+    stone.floor(h.x,.184,h.z,r-l,f-n,0x857f74,[0,0,(r-l)/6,(f-n)/6]);
+    for (const p of hideoutSkylights(h)) {
+      stone.floor((p.minX+p.maxX)/2,.187,(p.minZ+p.maxZ)/2,p.maxX-p.minX,p.maxZ-p.minZ,0xffedc7,
+        [(p.minX-l)/6,(f-p.maxZ)/6,(p.maxX-l)/6,(f-p.minZ)/6]);
+    }
     const tint = [0xf1d2b7,0xe8f1f4,0xe6b1a3,0xfde5c8][h.id%4];
     for (const wall of h.walls) {
       const x=(wall.minX+wall.maxX)/2, z=(wall.minZ+wall.maxZ)/2;
@@ -123,7 +145,7 @@ export function hideoutArt(stone: Batch, signs: Batch, trim: Batch, sites = DELH
       trim.box(x,top-.14,z,width+.045,.08,depth+.045,umber);
       trim.box(x,top-.05,z,width+.09,.1,depth+.09,0xe1c096);
     }
-    canopy(trim,h,w,d);
+    canopy(trim,h);
     doorway(trim,facade(h,1.4,h.depth/2));
     if (h.exit) {
       doorway(trim,facade(h,h.width/2,-1.5,true));

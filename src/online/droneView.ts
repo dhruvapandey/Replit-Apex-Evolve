@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { HIDEOUT_ROOF } from '../game/delhiHideouts';
 import { ArmorBatch } from './armorGeometry';
 import type { OnlineEvent, OnlineSnapshot, SurveillanceDrone } from './protocol';
-import { DRONE_COUNT, droneFan, LOCK_SECONDS } from './surveillance';
+import { DRONE_COUNT, droneFan, litSkylights } from './surveillance';
 
-const SEARCH = 0xffd541, LOCKED = 0xff4021;
+const SEARCH = 0xffd541, ROAMING = 0xc299ff, LOCKED = 0xff4021;
 
 // The tips sweep a 1.15 m radius matching the collision hull. Batch the
 // stationary fittings into the fuselage and reuse one propeller geometry.
@@ -26,7 +28,6 @@ function quadcopterFactory() {
   leds.box(0xffffff, [0, 0, -.463], [.3, .042, .021]);
   for (let i = 0; i < 5; i++) frame.box(metal, [0, -.135, i * .068], [.35, .02, .023]);
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .37, roughness: .55 });
-  const blur = new THREE.RingGeometry(.054, .34, 24).rotateX(-Math.PI / 2);
   const blurMaterial = new THREE.MeshBasicMaterial({ color: dark, side: THREE.DoubleSide,
     transparent: true, opacity: .19, depthWrite: false });
   const hubs: THREE.Vector3[] = [];
@@ -44,7 +45,7 @@ function quadcopterFactory() {
       frame.rail(metal, [s * .18, .02, f * .11], [x, .125, z], .068);
       frame.rail(dark, [s * .17, .014, f * .33], [x, .125, z], .038);
       frame.drum(dark, [x, .121, z], .103, .21, 'y', 10);
-      frame.drum(stripe, [x, .185, z], .105, .042, 'y', 10);
+      leds.drum(0xffffff, [x, .185, z], .105, .042, 'y', 10);
       frame.drum(silver, [x, .248, z], .041, .082, 'y', 10);
       leds.drum(0xffffff, [x, .022, z], .107, .046, 'y', 10);
       hubs.push(new THREE.Vector3(x, .249, z));
@@ -52,21 +53,22 @@ function quadcopterFactory() {
   }
   // Share geometry and paint across the fleet, but each gimbal needs its own lock color.
   const shell = frame.finish(), lamps = leds.finish();
+  const rings = hubs.map(h => new THREE.RingGeometry(.054, .34, 24).rotateX(-Math.PI / 2).translate(h.x, h.y, h.z));
+  const blur = mergeGeometries(rings);
+  rings.forEach(ring => ring.dispose());
   return () => {
     const body = new THREE.Group();
     body.name = 'Surveillance quadcopter';
     const blades = hubs.map(hub => {
       const motor = new THREE.Mesh(blade, paint);
-      const halo = new THREE.Mesh(blur, blurMaterial);
       motor.position.copy(hub);
-      halo.position.copy(hub);
-      body.add(motor, halo);
+      body.add(motor);
       return motor;
     });
     const hull = new THREE.Mesh(shell, paint);
     hull.castShadow = true;
     const lights = new THREE.Mesh(lamps, new THREE.MeshBasicMaterial({ color: SEARCH, toneMapped: false }));
-    body.add(hull, lights);
+    body.add(hull, lights, new THREE.Mesh(blur, blurMaterial));
     return { body, lights, blades };
   };
 }
@@ -75,8 +77,6 @@ function quadcopterFactory() {
 // pass for both the lit pavement and the air, plus a crisp perimeter line.
 function searchlight() {
   const steps = 48, border = steps + 2;
-  const positions = new THREE.BufferAttribute(new Float32Array((border * 2 + 1) * 3), 3)
-    .setUsage(THREE.DynamicDrawUsage);
   const indices: number[] = [], edges: number[] = [], colors: number[] = [];
   const apex = 2 * border;
   for (let i = 0; i < border; i++) {
@@ -88,6 +88,25 @@ function searchlight() {
   }
   for (let i = 0; i < border; i++) colors.push(1, 1, 1, .034);
   colors.push(1, 1, 1, .27);
+  // Two roof openings fit in the same dynamic buffers as the main cone.
+  // Each has a vivid floor patch and a softer shaft up to the ceiling.
+  const footprint = indices.length, perimeter = edges.length;
+  const windows = 2, stride = 12;
+  for (let n = 0; n < windows; n++) {
+    const start = apex + 1 + n * stride;
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    for (const alpha of [.56, .045, .19]) {
+      for (let i = 0; i < 4; i++) colors.push(1, 1, 1, alpha);
+    }
+    for (let corner = 0; corner < 4; corner++) {
+      const i = start + corner, j = start + (corner + 1) % 4;
+      edges.push(i, j);
+      indices.push(i + 4, j + 4, i + 8, j + 4, j + 8, i + 8);
+    }
+  }
+  const patchFaces = (indices.length - footprint) / windows, patchEdges = (edges.length - perimeter) / windows;
+  const positions = new THREE.BufferAttribute(new Float32Array(colors.length / 4 * 3), 3)
+    .setUsage(THREE.DynamicDrawUsage);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', positions);
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
@@ -123,6 +142,17 @@ function searchlight() {
       }
       positions.setXYZ(apex, drone.x - .28 * Math.sin(drone.yaw), drone.y - .436,
         drone.z - .28 * Math.cos(drone.yaw));
+      const patches = litSkylights(state, drone);
+      geo.setDrawRange(0, footprint + patches.length * patchFaces);
+      line.setDrawRange(0, perimeter + patches.length * patchEdges);
+      patches.forEach(({ minX, maxX, minZ, maxZ }, n) => {
+        const start = apex + 1 + n * stride;
+        for (let i = 0; i < stride; i++) {
+          const corner = i % 4;
+          positions.setXYZ(start + i, corner === 1 || corner === 2 ? maxX : minX,
+            i < 8 ? .205 : HIDEOUT_ROOF.bottom, corner >= 2 ? maxZ : minZ);
+        }
+      });
       positions.needsUpdate = true;
       beam.material.color.copy(color);
       outline.material.color.copy(color);
@@ -135,13 +165,13 @@ export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) =
   const quadcopter = quadcopterFactory();
   // A lost sector leaves an empty slot. Never shift the surviving models down
   // an index: a falling hull and the next responder may be visible together.
-  const fleet = Array.from({ length: DRONE_COUNT }, () => {
+  function makeSlot() {
     const craft = quadcopter(), light = searchlight();
     craft.body.visible = light.beam.visible = false;
     scene.add(craft.body, light.beam);
-    return { ...craft, ...light, fall: 0 };
-  });
-  const amber = new THREE.Color(SEARCH), red = new THREE.Color(LOCKED);
+    return { ...craft, ...light, fall: 0, drone: undefined as SurveillanceDrone | undefined };
+  }
+  const fleet = Array.from({ length: DRONE_COUNT }, makeSlot);
   let last: OnlineSnapshot | undefined;
   let wasPreview = false;
   return {
@@ -151,23 +181,29 @@ export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) =
       const me = state.players[0];
       let nearest: SurveillanceDrone | undefined;
       let distance = Infinity;
+      // Grow once per new generation. Keep the old slots for retries and
+      // index directly by ID rather than searching the fleet for each model.
+      for (const drone of drones ?? []) {
+        while (fleet.length <= drone.id) fleet.push(makeSlot());
+        fleet[drone.id].drone = drone;
+      }
       fleet.forEach((slot, id) => {
-        const { body, beam, lights, blades } = slot;
-        const drone = drones?.find(d => d.id === id);
+        const { body, beam, lights, blades, drone } = slot;
+        slot.drone = undefined;
         if (drone) {
           body.visible = lights.visible = true;
           slot.fall = 0;
           if (last !== state) {
-            lights.material.color.copy(amber).lerp(red, drone.tracking ? 1 : .7 * drone.lock / LOCK_SECONDS);
+            lights.material.color.setHex(drone.tracking ? LOCKED : id >= DRONE_COUNT ? ROAMING : SEARCH);
             slot.sync(state, drone, lights.material.color);
           }
           const bob = Math.sin(state.time * 5.5 + id);
           body.position.set(drone.x, drone.y + .035 * bob, drone.z);
           body.rotation.set(-.043 + .018 * bob, drone.yaw, .037 * Math.cos(state.time * 3.4 + id), 'YXZ');
-          if (dt > 0 && !silent) {
-            const gap = Math.hypot(drone.x - me.x, drone.y - me.y, drone.z - me.z);
-            if (gap < distance) { nearest = drone; distance = gap; }
-          }
+          const gap = Math.hypot(drone.x - me.x, drone.y - me.y, drone.z - me.z);
+          // Beyond this point only the combined rotor blur is discernible.
+          for (const blade of blades) blade.visible = silent || gap < 65;
+          if (dt > 0 && !silent && gap < distance) { nearest = drone; distance = gap; }
         } else {
           beam.visible = lights.visible = false;
           // Silent flyovers are previews, not real takedowns.
@@ -186,7 +222,7 @@ export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) =
             }
           }
         }
-        if (body.visible) blades.forEach((blade, i) => {
+        if (body.visible && blades[0].visible) blades.forEach((blade, i) => {
           blade.rotation.y += (i === 1 || i === 2 ? -1 : 1) * dt * (24 + 1.7 * i) / (1 + 3 * slot.fall);
         });
       });

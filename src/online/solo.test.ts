@@ -232,6 +232,8 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
       }
       session.rematch();
       session.rematch();
+      if (squad) expect(state.drones).toHaveLength(winner === 'p1' ? 5 : 4);
+      else expect(state.drones).toBeUndefined();
       if (!squad) {
         expect(state.players[1].name).toBe(nextRival);
         expect(operationRoster(1).find(s => s.name === nextRival)?.role).toBe(state.duelRole);

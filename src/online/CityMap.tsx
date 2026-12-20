@@ -2,7 +2,7 @@ import { useId, type MouseEvent } from 'react';
 import { DELHI_ARENA, DELHI_LIMIT, delhiWalls } from '../game/delhi';
 import { DELHI_HIDEOUTS, hasHideouts, intactHideouts } from '../game/delhiHideouts';
 import { sightFan } from './stealth';
-import { DRONE_COUNT, droneFan } from './surveillance';
+import { DRONE_COUNT, droneCount, droneFan, litSkylights } from './surveillance';
 import type { XzPoint } from '../game/physics';
 import { delhiRoute } from './delhiNavigation';
 import { DELHI_SWEEP_SECONDS, SQUAD_IDS, type OnlineSnapshot, type PlayerId, type SurveillanceDrone } from './protocol';
@@ -47,7 +47,7 @@ function previewSpawn(id: PlayerId, infantry: boolean) {
 }
 
 function beamColor(drone: SurveillanceDrone) {
-  return drone.tracking ? '#ff5340' : drone.lock ? '#ff9932' : '#ffdf44';
+  return drone.tracking ? '#ff5340' : drone.id >= DRONE_COUNT ? '#c5a2ff' : '#ffdf44';
 }
 
 // Radar fixes stay put. Move only the callsigns when contacts bunch up, or
@@ -84,6 +84,7 @@ export function CityMap({
   const sites = intactHideouts(snapshot?.buildings ?? []);
   const live = snapshot?.operation;
   const drones = snapshot?.drones;
+  const fleetSize = droneCount(snapshot?.generation ?? 1);
   const randomizedPreview = !snapshot && (previewSquad || previewDuel);
   const hunterId = snapshot ? snapshot.squadHunter : previewSquad ? HUNTER_ORDER[0] : undefined;
   const self = snapshot?.players.find(p => p.id === playerId) ?? previewSpawn('p1', previewInfantry);
@@ -103,8 +104,9 @@ export function CityMap({
       + (hunter ? ' The white ring marks the active hunter, ' + hunter.unit?.name + '.' : '')
     : snapshot ? 'Red dots mark your rivals’ last known positions.' : 'Red dots mark rival starting positions.')
     + (cover ? ' Teal brackets mark hideouts and open toward the entrance.' : '')
-    + (drones ? ' Active drones: ' + drones.length + ' of ' + DRONE_COUNT
-      + '. Rings mark responding drones. Red beams indicate tracking.' : '');
+    + (drones ? ' Active drones: ' + drones.length + ' of ' + fleetSize
+      + '. Rings mark responding drones. Red beams indicate tracking.'
+      + (fleetSize > DRONE_COUNT ? ' Violet chevrons mark fast roaming drones.' : '') : '');
   const age = snapshot?.radar ? snapshot.time - snapshot.radar.time : 0;
   const goal = waypoint ?? signal;
   const route = snapshot && goal ? delhiRoute(self, goal, snapshot.buildings, cover) : [];
@@ -166,10 +168,14 @@ export function CityMap({
       {route.length>0 && <polyline fill="none" points={route.map(p => p.x+','+p.z).join(' ')}
         stroke={waypoint ? '#7ce4ff' : '#ffd26b'} strokeWidth={expanded ? 2.3 : 4} strokeDasharray="7 4"/>}
       {waypoint && pin && <path transform={'translate('+pin.x+' '+pin.z+')'} d="M0 -8 7 0 0 8 -7 0Z" fill="#7ce4ff" stroke="#0a1721" strokeWidth="2"/>}
-      {snapshot && drones?.map(drone =>
-        <polygon key={drone.id} className="drone-cone" fill={beamColor(drone)} fillOpacity=".56"
-          stroke={beamColor(drone)} strokeWidth={expanded ? 1.25 : 2.6} strokeLinejoin="round"
-          points={droneFan(snapshot, drone, expanded ? 48 : 16).map(p => p.x.toFixed(1) + ',' + p.z.toFixed(1)).join(' ')}/>)}
+      {snapshot && drones?.map(drone => <g key={drone.id} stroke={beamColor(drone)}>
+        <polygon className="drone-cone" fill={beamColor(drone)} fillOpacity=".56"
+          strokeWidth={expanded ? 1.25 : 2.6} strokeLinejoin="round"
+          points={droneFan(snapshot, drone, expanded ? 48 : 16).map(p => p.x.toFixed(1) + ',' + p.z.toFixed(1)).join(' ')}/>
+        {litSkylights(snapshot, drone).map((rect, i) => <rect key={i} className="skylight-scan" x={rect.minX}
+          y={rect.minZ} width={rect.maxX - rect.minX} height={rect.maxZ - rect.minZ} fill="#fff8e0"
+          strokeWidth={expanded ? 1 : 3}/>)}
+      </g>)}
       {!live && (!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
         r={13 + age*7} stroke={unit?.color ?? '#ff5543'} strokeWidth="3"
         opacity={Math.max(0,1-age/DELHI_SWEEP_SECONDS)} fill="none"/>)}
@@ -188,8 +194,15 @@ export function CityMap({
         <g key={drone.id} className="map-drone" transform={'translate('+drone.x+' '+drone.z+') scale('+(expanded ? .85 : 1.3)+')'}
           fill="#121617" stroke={beamColor(drone)} strokeWidth="2">
           {drone.mode === 'responding' && <circle className="drone-responder" r="13" fill="none" strokeDasharray="6 4"/>}
-          <path d="M-5 -5L5 5M5 -5L-5 5" strokeWidth="4"/>
-          {[-1,1].flatMap(x => [-1,1].map(z => <circle key={x+3*z} cx={5*x} cy={5*z} r="3.5"/>))}
+          {drone.id >= DRONE_COUNT
+            ? <g className="map-roamer">
+              <path d="M0 -10L9 -5V5L0 10L-9 5V-5Z"/>
+              <path d="M-5 -1L0 -5L5 -1M-5 5L0 1L5 5" fill="none" strokeWidth="2.5"/>
+            </g>
+            : <>
+              <path d="M-5 -5L5 5M5 -5L-5 5" strokeWidth="4"/>
+              {[-1,1].flatMap(x => [-1,1].map(z => <circle key={x+3*z} cx={5*x} cy={5*z} r="3.5"/>))}
+            </>}
         </g>)}
       {!randomizedPreview && <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
         {!(live && squad) && <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>}
@@ -199,7 +212,7 @@ export function CityMap({
     </svg>
     <b>N</b>
     {snapshot && !expanded && <div className="radar-label"><span>{!touch && <>M &nbsp; </>}MAP</span>
-      {drones ? <span className={drones.length ? 'fleet-count' : 'fleet-count clear'}>UAV {drones.length}/{DRONE_COUNT}</span>
+      {drones ? <span className={drones.length ? 'fleet-count' : 'fleet-count clear'}>UAV {drones.length}/{fleetSize}</span>
         : live ? <span>LIVE SIGHT</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
     </div>}
   </div>;

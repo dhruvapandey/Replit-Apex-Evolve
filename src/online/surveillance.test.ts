@@ -6,7 +6,7 @@ import { createStealthDirector } from './stealth';
 import { ONLINE_TICK_RATE } from './protocol';
 import { OnlineSimulation } from './simulation';
 import { operationRoster } from './squadRoles';
-import { droneFan, droneModel, droneSees, RESPONSE_INTERVAL } from './surveillance';
+import { droneFan, droneModel, droneSees, litSkylights, RESPONSE_INTERVAL, underHideoutRoof, underSkylight } from './surveillance';
 
 const dt = 1 / ONLINE_TICK_RATE;
 function incident(infantry = true, generation = 1) {
@@ -18,7 +18,9 @@ function incident(infantry = true, generation = 1) {
   state.phase = 'playing';
   const director = createStealthDirector();
   director.deploy(state);
-  Object.assign(player, { x: 80, z: 50 });
+  // Leave all observers but the test's chosen witness off the scene.
+  for (const p of state.players.slice(1)) Object.assign(p, { x: 165, z: 160, yaw: Math.PI });
+  Object.assign(player, { x: -55, z: 24 });
   Object.assign(guard, { x: -80, z: 26, yaw: 0 });
   Object.assign(body, { x: -80, z: 10, lives: 1 });
   const tick = (n = 1) => {
@@ -116,22 +118,20 @@ it('redirects an active search after another alarm without flooding the new sect
   expect(arrivals.size).toBe(4);
 });
 
-it('requires two continuous seconds, caps the response, then freezes the report and withdraws', () => {
+it('sounds on the first clear drone sighting, caps the response and freezes the report behind cover', () => {
   const { state, player, drone, tick } = incident(true, 9);
+  state.drones = [drone];
+  for (const guard of state.players.slice(1)) guard.blind = 3;
   Object.assign(player, { x: -80, z: 10 });
   Object.assign(drone, { x: -80, z: 25, yaw: 0 });
-  tick(59);
-  expect(drone.lock).toBeCloseTo(59 / 30);
-  expect(state.hunters).toEqual([]);
   state.smokes = [{ x: -80, y: 0, z: 15, radius: 4, life: 4, id: 8 }];
   tick();
-  expect(drone.lock).toBe(0);
+  expect(state.alarm).toBe(0);
   expect(drone.contact).toBeUndefined();
   state.smokes = [];
   Object.assign(drone, { x: -80, z: 25, yaw: 0 });
-  tick(59);
-  expect(state.hunters).toEqual([]);
   tick();
+  expect(state.alarm).toBe(10);
   expect(drone.tracking).toBe(true);
   expect(state.hunters).toHaveLength(3);
   expect(state.hunters).toEqual(state.players.slice(1).filter(p => p.lives)
@@ -151,14 +151,14 @@ it('requires two continuous seconds, caps the response, then freezes the report 
   expect(state.squadHunter).toBeUndefined();
 });
 
-it('does not combine overlapping locks or lose the other tracker on shootdown', () => {
+it('reports just once on overlapping beams and keeps the other tracker after a shootdown', () => {
   const { state, player, drone, tick } = incident();
+  for (const guard of state.players.slice(1)) guard.blind = 3;
   Object.assign(player, { x: -80, z: 10 });
   const second = state.drones![1];
   for (const d of [drone, second]) Object.assign(d, { x: -80, z: 25, yaw: 0 });
-  tick(30);
-  expect(state.hunters).toEqual([]);
-  tick(30);
+  tick();
+  expect(state.alarm).toBe(10);
   expect([drone.tracking, second.tracking]).toEqual([true, true]);
   state.drones = [second];
   player.z = 12;
@@ -173,6 +173,106 @@ it('does not combine overlapping locks or lose the other tracker on shootdown', 
   expect(state.hunters).toEqual([]);
   expect(state.stealthBonus).toBe(0);
 });
+it.each([true, false])('alarms on guard sight even when all drones are down, without looping the siren (infantry %s)', infantry => {
+  const { state, body, player, tick } = incident(infantry);
+  state.drones = [];
+  Object.assign(body, { x: 168, z: 130, yaw: Math.PI });
+  Object.assign(player, { x: -80, z: 40 }); // directly behind the guard
+  tick();
+  expect(state.alarm).toBe(0);
+  player.z = 12;
+  tick();
+  expect(state.alarm).toBe(10);
+  expect(state.guardSight).toBe(true);
+  expect(state.hunters).toHaveLength(3);
+  tick(11 * ONLINE_TICK_RATE);
+  expect(state.alarm).toBe(0);
+  player.z = 40;
+  tick();
+  expect(state.guardSight).toBe(false);
+  expect(state.huntReport?.z).toBe(12);
+  player.z = 15;
+  tick();
+  expect(state.alarm).toBe(10);
+});
+
+it('an unseen kill stays quiet until a living witness finds the casualty', () => {
+  const { state, body, player, tick } = incident();
+  const witness = state.players[1];
+  witness.yaw = Math.PI;
+  Object.assign(player, { x: -80, z: 20 });
+  Object.assign(body, { lives: 0, yaw: Math.PI });
+  state.events.push({ id: 51, kind: 'shot', weapon: 'rifle', suppressed: true, owner: 'p1',
+    x: player.x, y: 1.65, z: player.z });
+  tick();
+  expect(state.alarm).toBe(0);
+  expect(state.hunters).toEqual([]);
+  Object.assign(player, DELHI_HIDEOUTS[11].pocket);
+  witness.yaw = 0;
+  tick();
+  expect(state.alarm).toBe(10);
+  expect(state.huntReport).toMatchObject({ x: body.x, z: body.z });
+  expect(state.hunters).toHaveLength(2);
+});
+
+it('detects a player stepping into the illuminated shaft, not a player hiding along its edge', () => {
+  const { state, player, tick, drone } = incident();
+  const site = DELHI_HIDEOUTS[0];
+  const spot = hideoutPoint(site, 0, 1.25);
+  state.drones = [drone];
+  Object.assign(drone, spot);
+  Object.assign(player, site.pocket);
+  tick();
+  expect(state.alarm).toBe(0);
+  Object.assign(player, spot);
+  tick();
+  expect(state.alarm).toBe(10);
+  expect(drone.tracking).toBe(true);
+  Object.assign(player, site.pocket);
+  tick();
+  expect(drone.tracking).toBe(false);
+  expect(state.huntReport).toMatchObject(spot);
+});
+
+it('matches both visible patches in every hideout and respects shadow, smoke and viewing angle', () => {
+  const { state, drone } = incident();
+  for (const site of DELHI_HIDEOUTS) {
+    for (const offset of [-1.25, 1.25]) {
+      const point = hideoutPoint(site, 0, offset);
+      Object.assign(drone, point);
+      expect(underSkylight(state, point)).toBe(true);
+      expect(underHideoutRoof(state, point)).toBe(false);
+      expect(droneSees(state, drone, point)).toBe(true);
+      expect(droneSees(state, drone, site.pocket)).toBe(false);
+      expect(droneSees(state, drone, site.peek)).toBe(false);
+      state.smokes = [{ ...point, y: 0, id: 44, radius: 4, life: 4 }];
+      expect(litSkylights(state, drone)).toEqual([]);
+      expect(droneSees(state, drone, point)).toBe(false);
+      state.smokes = [];
+      Object.assign(drone, hideoutPoint(site, 6, offset));
+      expect(droneSees(state, drone, point)).toBe(false);
+      expect(droneSees(state, drone, hideoutPoint(site, -.8, offset))).toBe(true);
+    }
+  }
+});
+
+it('keeps the first close observer steady, then makes a fast roamer cross the sightline', () => {
+  function travel(generation: number) {
+    const { state, player, tick } = incident(true, generation);
+    const aircraft = state.drones!.at(-1)!;
+    for (const p of state.players.slice(1)) p.blind = 2;
+    Object.assign(player, { x: -80, z: 0 });
+    Object.assign(aircraft, { x: -80, z: 10, yaw: 0 });
+    state.drones = [aircraft];
+    tick(12);
+    expect(aircraft.tracking).toBe(true);
+    expect(state.alarm).toBeGreaterThan(9);
+    return Math.abs(aircraft.x + 80);
+  }
+  expect(travel(1)).toBe(0);
+  expect(travel(2)).toBeGreaterThan(1);
+});
+
 it('investigates loud shots only from generation five, ignoring a suppressed rifle', () => {
   function flight(generation: number, suppressed?: boolean) {
     const { state, drone, tick } = incident(true, generation);

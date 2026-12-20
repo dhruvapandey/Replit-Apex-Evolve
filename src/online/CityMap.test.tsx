@@ -1,19 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DELHI_HIDEOUTS } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, hideoutPoint } from '../game/delhiHideouts';
 import { CityMap } from './CityMap';
 import { OnlineSimulation } from './simulation';
 import { SurveillanceHud } from './SurveillanceHud';
 import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 describe('Delhi radar', () => {
-  it('draws all active aircraft and beams, showing the most urgent detection first', () => {
+  it('draws all active aircraft and beams, showing detection immediately without a countdown', () => {
     const game = new OnlineSimulation('RADAR', 'delhi', true, true, 1);
     game.join('p1', 'You');
     const snapshot = game.snapshot();
     snapshot.drones = [0, 1, 2, 3].map(id => ({ id, mode: id === 2 ? 'responding' : 'patrol',
       x: id % 2 ? 80 : -80, y: 9, z: id >= 2 ? 25 : -25, yaw: 0, range: 40, halfAngle: 0.42,
-      hp: 40, lock: id === 2 ? 1 : .25, tracking: false }));
+      hp: 40, tracking: false }));
     const map = (expanded = false) => renderToStaticMarkup(<CityMap snapshot={snapshot} expanded={expanded}/>);
     for (const markup of [map(), map(true)]) {
       expect(markup.match(/class="drone-cone"/g)).toHaveLength(4);
@@ -23,9 +23,8 @@ describe('Delhi radar', () => {
     }
     expect(map()).toContain('UAV 4/4');
     const hud = () => renderToStaticMarkup(<SurveillanceHud snapshot={snapshot}/>);
-    expect(hud()).toContain('Scanning · Move');
-    expect(hud()).toContain('aria-valuenow="50"');
-    Object.assign(snapshot.drones[3], { lock: 2, tracking: true });
+    expect(hud()).toBe('');
+    snapshot.drones[3].tracking = true;
     snapshot.lastDroneDownAt = snapshot.time;
     snapshot.alarm = 9.5;
     snapshot.drones.shift();
@@ -34,7 +33,7 @@ describe('Delhi radar', () => {
     expect(map().match(/fill="#ff5340"/g)).toHaveLength(1);
     expect(hud()).toContain('Detected · Break sight');
     expect(hud()).toContain('Alarm 10s');
-    expect(hud()).toContain('aria-valuenow="100"');
+    expect(hud()).not.toContain('meter');
     snapshot.drones = [];
     expect(map()).toContain('UAV 0/4');
     expect(map()).not.toContain('map-drone');
@@ -42,12 +41,31 @@ describe('Delhi radar', () => {
     expect(hud()).not.toContain('meter');
   });
 
+  it('keeps roamer chevrons and per-generation totals correct after shootdowns', () => {
+    const game = new OnlineSimulation('FLIGHT', 'delhi', true, true, 3);
+    game.join('p1', 'You');
+    const snapshot = game.snapshot();
+    snapshot.generation = 3;
+    snapshot.drones = [5, 1, 4].map(id => ({ id, mode: 'patrol', x: 80, y: 9, z: id * 20, yaw: 0,
+      range: 40, halfAngle: .42, hp: 40, tracking: id === 4 }));
+    const map = () => renderToStaticMarkup(<CityMap snapshot={snapshot}/>);
+    expect(map()).toContain('UAV 3/6');
+    expect(map()).toContain('Active drones: 3 of 6');
+    expect(map().match(/class="map-roamer"/g)).toHaveLength(2);
+    expect(map()).toContain('fill="#c5a2ff"');
+    expect(map()).toContain('fill="#ff5340"');
+    snapshot.drones.shift();
+    expect(map()).toContain('UAV 2/6');
+    expect(map().match(/class="map-roamer"/g)).toHaveLength(1);
+    expect(map()).not.toContain('fill="#c5a2ff"');
+  });
+
   it('keeps routine patrols quiet, surfaces a search, and identifies genuine roof protection', () => {
     const game = new OnlineSimulation('WATCH', 'delhi', true, true, 1);
     game.join('p1', 'You');
     const snapshot = game.snapshot();
     snapshot.drones = [{ id: 0, x: -80, y: 9, z: 25, yaw: 0, range: 40, halfAngle: .42, hp: 40,
-      lock: 0, tracking: false, mode: 'patrol' }];
+      tracking: false, mode: 'patrol' }];
     const hud = () => renderToStaticMarkup(<SurveillanceHud snapshot={snapshot}/>);
     Object.assign(snapshot.players[0], { x: 0, z: 0 });
     expect(hud()).toBe('');
@@ -65,6 +83,36 @@ describe('Delhi radar', () => {
     snapshot.time += 20;
     snapshot.escapedAt = snapshot.time;
     expect(hud()).toContain('+500 · +1 smoke');
+  });
+
+  it('marks a roof opening under an active beam and warns until the player moves to shade', () => {
+    const game = new OnlineSimulation('OPEN', 'delhi', true, true, 1);
+    game.join('p1', 'You');
+    const snapshot = game.snapshot(), h = DELHI_HIDEOUTS[0];
+    snapshot.drones = [{ id: 0, x: h.x, y: 9, z: h.z, yaw: 0, range: 40, halfAngle: .42,
+      hp: 40, tracking: false, mode: 'patrol' }];
+    const hud = () => renderToStaticMarkup(<SurveillanceHud snapshot={snapshot}/>);
+    const map = () => renderToStaticMarkup(<CityMap snapshot={snapshot} expanded/>);
+    Object.assign(snapshot.players[0], hideoutPoint(h, 0, 1.25));
+    expect(hud()).toContain('Skylight · Exposed');
+    expect(map()).toContain('class="skylight-scan"');
+    snapshot.drones[0].tracking = true;
+    expect(hud()).toContain('Detected · Break sight');
+    snapshot.drones[0].tracking = false;
+    Object.assign(snapshot.players[0], h.pocket);
+    expect(hud()).toContain('Hidden from drones');
+    snapshot.guardSight = true;
+    snapshot.alarm = 10;
+    snapshot.drones[0].contact = { x: h.x, z: h.z, time: snapshot.time - 1 };
+    expect(hud()).toContain('Patrol spotted you');
+    expect(hud()).toContain('Alarm 10s');
+    expect(hud()).not.toContain('Lost contact');
+    snapshot.drones = [];
+    expect(hud()).toContain('Patrol spotted you');
+    snapshot.guardSight = false;
+    snapshot.alarm = 0;
+    expect(hud()).toBe('');
+    expect(map()).not.toContain('skylight-scan');
   });
 
   it.each([true, false])('does not promise fixed spawns in randomized previews (infantry: %s)', infantry => {

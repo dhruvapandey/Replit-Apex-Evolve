@@ -1,14 +1,14 @@
 import { delhiWalls } from '../game/delhi';
-import { hasHideouts, hideoutBounds, intactHideouts } from '../game/delhiHideouts';
+import { hasHideouts, HIDEOUT_ROOF, hideoutBounds, hideoutSkylights, intactHideouts } from '../game/delhiHideouts';
 import { delhiRoute } from './delhiNavigation';
 import { segmentObstacleIntersection, type ArenaObstacle, type XzPoint } from '../game/physics';
-import { createSeededRandom } from '../simulation/random';
+import { createPatrols, DRONE_COUNT, droneModel } from './dronePatrol';
+import { createSeededRandom, type RandomSource } from '../simulation/random';
 import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
 
-export const DRONE_COUNT = 4;
+export { DRONE_COUNT, droneCount, droneModel } from './dronePatrol';
 export const RESPONSE_INTERVAL = 6;
 export const SEARCH_SECONDS = 30;
-export const LOCK_SECONDS = 2;
 export const LOST_SECONDS = 6;
 const distance = (a: XzPoint, b: XzPoint) => Math.hypot(a.x - b.x, a.z - b.z);
 const bearing = (a: XzPoint, b: XzPoint) => Math.atan2(a.x - b.x, a.z - b.z);
@@ -17,19 +17,55 @@ const ahead = (p: XzPoint, yaw: number, d: number) => ({
   x: p.x - d * Math.sin(yaw), z: p.z - d * Math.cos(yaw),
 });
 
-// Treat intact shelters as camera cover, even from above. Clip the rendered
-// footprint and the actual sensor with the same street-level masks.
+// The street beam stops at the roof edge. A separate downward view can
+// penetrate a skylight, but never grant vision into the rest of the room.
 function masks(state: OnlineSnapshot): ArenaObstacle[] {
   const blocks = delhiWalls(state.buildings);
   if (!hasHideouts(state)) return blocks;
   return [...blocks, ...intactHideouts(state.buildings).map(hideoutBounds)];
 }
 
+function inside(rect: ArenaObstacle, point: XzPoint) {
+  return point.x > rect.minX && point.x < rect.maxX && point.z > rect.minZ && point.z < rect.maxZ;
+}
+
+function shelterAt(state: OnlineSnapshot, point: XzPoint) {
+  if (!hasHideouts(state)) return;
+  return intactHideouts(state.buildings).find(h =>
+    Math.abs(point.x - h.x) <= 4 && Math.abs(point.z - h.z) <= 4 && inside(hideoutBounds(h), point));
+}
+
 export function underHideoutRoof(state: OnlineSnapshot, point: XzPoint) {
-  return hasHideouts(state) && intactHideouts(state.buildings).some(site => {
-    const roof = hideoutBounds(site);
-    return point.x >= roof.minX && point.x <= roof.maxX && point.z >= roof.minZ && point.z <= roof.maxZ;
-  });
+  const site = shelterAt(state, point);
+  return !!site && !hideoutSkylights(site).some(hole => inside(hole, point));
+}
+
+export function underSkylight(state: OnlineSnapshot, point: XzPoint) {
+  const site = shelterAt(state, point);
+  return !!site && hideoutSkylights(site).some(hole => inside(hole, point));
+}
+
+// Project each opening down to standing eye level. Only the intersection
+// with the sunlit square is vulnerable; solid roof always means safe cover.
+// Use exactly these patches in the sensor, 3D searchlight and map.
+export function litSkylights(state: OnlineSnapshot, d: SurveillanceDrone): ArenaObstacle[] {
+  if (!hasHideouts(state) || d.y <= HIDEOUT_ROOF.top) return [];
+  const site = intactHideouts(state.buildings).find(h => Math.abs(d.x - h.x) < 10 && Math.abs(d.z - h.z) < 10);
+  if (!site) return [];
+  const scale = (HIDEOUT_ROOF.top - 1.65) / (d.y - HIDEOUT_ROOF.top);
+  const lit: ArenaObstacle[] = [];
+  for (const hole of hideoutSkylights(site)) {
+    const minX = hole.minX + Math.max(0, hole.minX - d.x) * scale;
+    const maxX = hole.maxX + Math.min(0, hole.maxX - d.x) * scale;
+    const minZ = hole.minZ + Math.max(0, hole.minZ - d.z) * scale;
+    const maxZ = hole.maxZ + Math.min(0, hole.maxZ - d.z) * scale;
+    if (maxX <= minX || maxZ <= minZ) continue;
+    if (state.smokes.some(s => s.life > 0 && Math.hypot(
+      Math.max(0, minX - s.x, s.x - maxX), Math.max(0, minZ - s.z, s.z - maxZ),
+    ) <= s.radius)) continue;
+    lit.push({ minX, maxX, minZ, maxZ });
+  }
+  return lit;
 }
 
 function scanRay(state: OnlineSnapshot, drone: SurveillanceDrone, walls: ArenaObstacle[], yaw: number) {
@@ -62,10 +98,12 @@ export function droneFan(state: OnlineSnapshot, d: SurveillanceDrone, steps = 48
 }
 
 export function droneSees(state: OnlineSnapshot, d: SurveillanceDrone, point: XzPoint) {
-  if (distance(d, point) > d.range) return false;
+  const gap = distance(d, point);
+  if (gap > d.range) return false;
+  if (shelterAt(state, point)) return litSkylights(state, d).some(rect => inside(rect, point));
   const angle = bearing(d, point);
   if (Math.abs(delta(angle - d.yaw)) > d.halfAngle) return false;
-  return distance(d, point) < scanRay(state, d, masks(state), angle);
+  return gap < scanRay(state, d, masks(state), angle);
 }
 
 function dispatch(state: OnlineSnapshot, point: XzPoint, count: number) {
@@ -80,37 +118,15 @@ function standDown(state: OnlineSnapshot) {
   delete state.huntReport;
 }
 
-export function droneModel(generation: number) {
-  const upgraded = generation >= 3;
-  return { speed: upgraded ? 6.8 : 4.8, halfAngle: (upgraded ? 31 : 24) * Math.PI / 180,
-    range: upgraded ? 46 : 40 };
-}
-
-// Street loops cover both the inner lanes and outer streets. Each sector
-// mirrors the same clear intersections; only alarms can take it off its beat.
-const circuit = [[28, 54], [28, 108], [80, 108], [80, 163], [168, 163],
-  [168, 54], [128, 54], [128, 5], [80, 5], [80, 54]];
-
-function station(id: number, index: number): XzPoint {
-  const [x, z] = circuit[index];
-  return { x: id % 2 ? x : -x, z: id < 2 ? -z : z };
-}
-
 type Flight = {
-  station: number;
+  patrol: ReturnType<typeof createPatrols>[number]['patrol'];
+  rng: RandomSource;
+  sweepUntil?: number;
   path: XzPoint[];
   dispatchAt?: number;
   target?: XzPoint;
   prediction?: XzPoint;
 };
-
-function nearestStation(d: SurveillanceDrone) {
-  let best = 0;
-  for (let i = 1; i < circuit.length; i++) {
-    if (distance(d, station(d.id, i)) < distance(d, station(d.id, best))) best = i;
-  }
-  return best;
-}
 
 function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint) {
   // The quadcopters fit over low roofs. Keep them on the main streets and
@@ -119,9 +135,6 @@ function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint) {
 }
 
 function fly(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight, dt: number, look?: XzPoint) {
-  // Hold the beam still during acquisition so a player can dodge it, but
-  // a stationary player can't escape just because a waypoint is behind us.
-  if (d.lock && !d.tracking) return;
   const point = plan.path[0];
   const focus = look ?? point;
   if (focus) {
@@ -129,8 +142,13 @@ function fly(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight, dt: numb
     const desired = bearing(d, focus) + (look ? 0 : .27 * Math.sin(state.time * .8 + d.id));
     d.yaw += Math.max(-turn, Math.min(turn, delta(desired - d.yaw)));
   }
-  if (!point || (d.tracking && look && distance(d, look) < 16)) return;
-  const speed = droneModel(state.generation ?? 1).speed;
+  const generation = state.generation ?? 1;
+  if (!point || (generation === 1 && d.tracking && look && distance(d, look) < 16)) return;
+  const pace = droneModel(generation, d.id).speed;
+  // Small, continuous changes of pace complicate leading a fast roamer.
+  // Follow the planned line so even a burst of speed cannot clip a building.
+  const variance = d.id >= DRONE_COUNT ? .19 : Math.min(.1, .02 * (generation - 1));
+  const speed = pace * (1 + variance * Math.sin(state.time * 1.8 + d.id * 3.7));
   // Cruise quickly across districts, then ease down to a shootable search speed.
   const approach = look ? Math.min(4, 1.25 + Math.max(0, distance(d, look) - 24) / 8) : 4;
   const travel = dt * speed * (d.mode === 'patrol' ? 1 : d.mode === 'returning' ? 2 : approach);
@@ -145,15 +163,30 @@ function fly(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight, dt: numb
   }
 }
 
-function patrol(d: SurveillanceDrone, plan: Flight) {
-  if (plan.path.length) return;
-  d.mode = 'patrol';
-  plan.station = (plan.station + 1) % circuit.length;
-  plan.path = [station(d.id, plan.station)];
+
+// After the first win, close observers make short passes across the player's
+// sightline. Use reachable points, not a cosmetic offset from the hitbox.
+function sweep(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight) {
+  if (!d.tracking || !d.contact || distance(d, d.contact) > 16) {
+    delete plan.sweepUntil;
+    return false;
+  }
+  if (plan.sweepUntil && state.time < plan.sweepUntil && plan.path.length) return true;
+  const side = plan.rng.chance(.5) ? 1 : -1;
+  const span = plan.rng.range(6, 11);
+  const angle = bearing(d, d.contact);
+  for (const offset of [side, -side, 2]) {
+    const path = route(state, d, ahead(d, angle + offset * Math.PI / 2, span));
+    if (path.length !== 1 || distance(d, path[0]) < 3) continue;
+    plan.path = path;
+    plan.sweepUntil = state.time + plan.rng.range(.8, 1.35);
+    plan.target = d.contact;
+    return true;
+  }
+  return false;
 }
 
-/** A flight plan belongs to a stable sector, not an array position. Reinforcements
- * physically fly from their sector. They never spawn on the player. */
+/** A plan follows its aircraft ID, not its position in the surviving fleet. */
 export function createSurveillance() {
   const visits = new Map<number, number>();
   const currentVisits = new Set<number>();
@@ -184,18 +217,10 @@ export function createSurveillance() {
       delete state.escapedAt;
       state.stealthBonus = 0;
       standDown(state);
-      const rng = createSeededRandom(state.code + ':fleet:' + state.round);
-      const { range, halfAngle } = droneModel(state.generation ?? 1);
-      state.drones = Array.from({ length: DRONE_COUNT }, (_, id) => {
-        const candidates = circuit.map((_, i) => i)
-          .filter(i => distance(station(id, i), state.players[0]) > range + 32);
-        const from = rng.pick(candidates);
-        const start = station(id, from);
-        const next = (from + 1) % circuit.length;
-        const end = station(id, next);
-        flights.push({ station: next, path: [end] });
-        return { ...start, id, mode: 'patrol', y: 9, hp: 40, range, halfAngle,
-          yaw: bearing(start, end), tracking: false, lock: 0 };
+      state.drones = createPatrols(state).map(({ drone, patrol }) => {
+        const rng = createSeededRandom(state.code + ':sweep:' + state.round + ':' + drone.id);
+        flights[drone.id] = { patrol, rng, path: patrol.next(drone) };
+        return drone;
       });
     },
     hear(point: XzPoint, time: number) {
@@ -229,7 +254,7 @@ export function createSurveillance() {
         else plan.dispatchAt = state.time + RESPONSE_INTERVAL * i;
       });
     },
-    update(state: OnlineSnapshot, dt: number) {
+    update(state: OnlineSnapshot, dt: number, guardSight: boolean) {
       const { time, drones = [], players: [player], generation = 1 } = state;
       if (time >= nextSample && hasHideouts(state)) {
         nextSample = time + 0.5;
@@ -238,14 +263,11 @@ export function createSurveillance() {
         }
       }
 
-      let spotted = false;
+      let spotted = guardSight;
       for (const d of drones) {
         const plan = flights[d.id];
         if (plan.dispatchAt !== undefined && time + 1e-7 >= plan.dispatchAt) respond(state, d, plan);
-        const seen = droneSees(state, d, player);
-        d.lock = seen ? Math.min(LOCK_SECONDS, d.lock + dt) : 0;
-        if (d.lock >= LOCK_SECONDS - 1e-7) d.lock = LOCK_SECONDS;
-        d.tracking = d.lock === LOCK_SECONDS;
+        d.tracking = droneSees(state, d, player);
         if (d.tracking) {
           spotted = true;
           const previous = d.contact;
@@ -262,7 +284,8 @@ export function createSurveillance() {
         let focus = d.tracking ? d.contact : plan.prediction ?? d.contact ?? sound;
         if (d.mode === 'responding') {
           const target = focus ?? incident!;
-          if (focus && (!plan.target || distance(plan.target, target) > 10)) {
+          const crossing = generation > 1 && sweep(state, d, plan);
+          if (!crossing && focus && (!plan.target || distance(plan.target, target) > 10)) {
             plan.path = route(state, d, target);
             plan.target = target;
           }
@@ -278,7 +301,10 @@ export function createSurveillance() {
             plan.target = aim;
           }
           if (!focus && distance(d, incident!) < 46) focus = incident;
-        } else patrol(d, plan);
+        } else if (!plan.path.length) {
+          d.mode = 'patrol';
+          plan.path = plan.patrol.next(d);
+        }
         fly(state, d, plan, dt, focus);
       }
 
@@ -310,11 +336,11 @@ export function createSurveillance() {
           const plan = flights[d.id];
           delete plan.dispatchAt;
           delete plan.target;
-          plan.station = nearestStation(d);
-          plan.path = route(state, d, station(d.id, plan.station));
+          plan.path = plan.patrol.returnPath(d);
           d.mode = 'returning';
         }
       }
+      return spotted;
     },
   };
 }

@@ -44,6 +44,18 @@ it('a high lob to a concealed target bursts above the roof without blinding the 
   expect(player.blind).toBe(0);
 });
 
+it('predicts a high throw through an open roof shaft, not the adjacent solid panel', () => {
+  const { game, player, bot } = deploy();
+  Object.assign(player, hideoutPoint(site, 0, -1));
+  Object.assign(bot, hideoutPoint(site, 0, 16));
+  expect(grenadeCanReach(bot, player, game.state.buildings)).toBe(true);
+  game.setInput('p2', { ...flash, aimDistance: 17 });
+  game.step(2);
+  const burst = game.state.events.find(e => e.kind === 'flash')!;
+  expect(burst.y).toBeLessThan(1);
+  expect(player.blind).toBeGreaterThan(0);
+});
+
 it('throws a flash through an open doorway, warns on approach and blinds without dealing damage', () => {
   const { game, player, bot, friend } = deploy();
   Object.assign(player, site.peek);

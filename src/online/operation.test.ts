@@ -7,6 +7,7 @@ import { DELHI_HIDEOUTS, intactHideouts } from '../game/delhiHideouts';
 import { infantryLaneClear } from './delhiNavigation';
 import { delhiWalls, DELHI_WATER } from '../game/delhi';
 import { tankPositionBlocked } from '../game/physics';
+import { canSpot } from './stealth';
 import { GENE_BOUNDS, GENE_KEYS } from '../game/enemyEvolution';
 
 function launchOperation(generation = 1, seed = 'DELHI', squad = true) {
@@ -133,6 +134,15 @@ it('spreads every spawn over open streets, and gives a repeatable deployment per
   }
   expect(positions.size).toBeGreaterThan(18);
   expect(launchOperation().state.players).toEqual(launchOperation().state.players);
+});
+
+it.each([[true, '50'], [false, '36']] as const)('keeps crowded starting positions out of patrol sight (infantry %s)', (infantry, seed) => {
+  const sim = new OnlineSimulation(seed, 'delhi', true, infantry, 15);
+  sim.join('p1', 'You');
+  for (const member of operationRoster(15)) sim.join(member.id, member.name);
+  const { players } = sim.state;
+  for (const player of players) sim.setReady(player.id, true);
+  expect(players.slice(1).some(p => canSpot(p, players[0], sim.state))).toBe(false);
 });
 
 it.each([1,2,3,4,5])('scales player supplies on generation %i without growing the duel', generation => {

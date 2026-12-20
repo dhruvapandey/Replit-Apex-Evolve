@@ -182,7 +182,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
       lastSeen = { x: target.x, z: target.z, time };
     }
     // Evolve guards never read radar, including the mortar crew. Only the
-    // assigned responders get a drone report, frozen when it loses sight.
+    // assigned responders get a sighting, frozen when the last observer loses sight.
     const sweep = evolve ? undefined : state.radar;
     if (!sweep) scan = previousScan = undefined;
     else if (sweep.time !== scan?.time) {

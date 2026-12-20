@@ -3,7 +3,7 @@ import { briefingCue, sequence } from './briefing';
 import { createBriefingCamera } from './briefingCamera';
 import { OnlineSimulation } from './simulation';
 import { operationRoster } from './squadRoles';
-import { droneFan, LOCK_SECONDS, LOST_SECONDS } from './surveillance';
+import { droneFan, LOST_SECONDS } from './surveillance';
 
 it('has a recorded line for each opening scene and never voices a stale enemy count', () => {
   const files = import.meta.glob('/public/briefing/*.mp3', { query: '?url' });
@@ -24,7 +24,9 @@ it('briefs the actual squad size, equipment, device, and surveillance rules', ()
   const armour = sequence.map(shot => briefingCue(shot, false, false, 8).line).join(' ');
   expect(armour).toContain('wreck');
   expect(armour).not.toMatch(/body|suppressor/);
-  expect(briefingCue('drone', true, false, 8).hint).toContain(LOCK_SECONDS + ' seconds');
+  expect(briefingCue('drone', true, false, 8).hint).toMatch(/instant alarm.*skylight/i);
+  expect(briefingCue('drone', true, false, 9).line).toContain('roaming');
+  expect(briefingCue('drone', true, false, 9).clip).toBeNull();
   expect(briefingCue('escape', true, false, 8).hint).toContain(LOST_SECONDS + ' seconds');
 });
 

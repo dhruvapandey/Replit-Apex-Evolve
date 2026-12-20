@@ -42,7 +42,7 @@ export function deployOperation(state: OnlineSnapshot) {
       const score = candidate.nearest * (candidate.safe ? 1 : 0.65) * rng.range(0.82, 1);
       if (score > best) { best = score; index = i; }
     }
-    const spot = scores.splice(index, 1)[0].point;
+    const { point: spot, safe } = scores.splice(index, 1)[0];
     if (!last) for (const site of scores) site.safe = walls.some(w => segmentObstacleIntersection(site.point, spot, w));
     last = spot;
     const yaw = [0, Math.PI, Math.PI / 2, -Math.PI / 2].filter(a => {
@@ -50,6 +50,16 @@ export function deployOperation(state: OnlineSnapshot) {
       return Math.abs(to.x) < 172 && Math.abs(to.z) < 172 && !walls.some(w => segmentObstacleIntersection(spot, to, w));
     });
     player.yaw = player.bodyYaw = yaw.length ? rng.pick(yaw) : Math.atan2(spot.x, spot.z);
+    // Crowded generations can run out of occluded positions. Start an
+    // exposed guard looking down the other lane, not at the insertion point.
+    if (state.squad && !safe) {
+      const self = state.players[0];
+      const toward = Math.atan2(spot.x - self.x, spot.z - self.z);
+      if (Math.cos(player.yaw - toward) > .5) {
+        const away = yaw.find(a => Math.cos(a - toward) <= 0);
+        player.yaw = player.bodyYaw = away ?? toward + Math.PI;
+      }
+    }
     Object.assign(player, spot);
     if (player.id !== 'p1') continue;
     const wins = (state.generation ?? 1) - 1;

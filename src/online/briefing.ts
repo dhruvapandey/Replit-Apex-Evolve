@@ -1,4 +1,4 @@
-import { LOCK_SECONDS, LOST_SECONDS } from './surveillance';
+import { LOST_SECONDS } from './surveillance';
 
 export const sequence = ['insertion', 'gps', 'cover', 'drone', 'escape'] as const;
 export type BriefingShot = typeof sequence[number];
@@ -33,11 +33,12 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
     };
     case 'drone': return {
       title: 'Watch the sky',
-      clip: infantry ? 'drone-infantry' : 'drone-armour',
-      line: 'Four drones. One in each sector. Shoot one down, and it stays down. '
-        + (infantry ? 'Their cameras can’t see through hideout roofs. If they find a body' : 'If they spot a wreck')
+      clip: enemies === 8 ? (infantry ? 'drone-infantry' : 'drone-armour') : null,
+      line: (enemies === 8 ? 'Four drones. One in each sector.' : 'Watch for faster drones roaming between sectors.')
+        + ' Shoot one down, and it stays down. '
+        + (infantry ? 'If they find a body' : 'If they spot a wreck')
         + ', the alarm brings the others in, one by one.',
-      hint: 'Surveillance   /   ' + LOCK_SECONDS + ' seconds in the beam to lock on',
+      hint: 'Spotted by a patrol or drone? Instant alarm.' + (infantry ? ' Stay out of skylight beams.' : ''),
     };
     case 'escape': return {
       title: 'Break contact',

@@ -17,7 +17,12 @@ export type DelhiHideout = Placement & {
   id: number; kind: 'alcove' | 'gully'; width: number; depth: number;
   pocket: XzPoint; peek: XzPoint; entry: XzPoint; exit?: XzPoint;
   walls: HideoutWall[];
+  roofPanels: ArenaObstacle[]; skylights: ArenaObstacle[];
 };
+
+export function hideoutSkylights(site: DelhiHideout) {
+  return site.skylights;
+}
 
 /** The full roof plan, including the open threshold and any side entrance. */
 export function hideoutBounds(h: DelhiHideout): ArenaObstacle {
@@ -59,12 +64,15 @@ function build([x, z, facing, kind]: Site, id: number): DelhiHideout {
   const placement = { x, z, facing };
   const point = (side: number, forward: number) => hideoutPoint(placement, side, forward);
   const walls: HideoutWall[] = [];
+  function rect(left: number, back: number, right: number, front: number): ArenaObstacle {
+    const a = point(left, back), b = point(right, front);
+    return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+      minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+  }
   // Negative IDs keep shelter panels separate from city buildings.
   function wall(left: number, back: number, right: number, front: number) {
-    const a = point(left, back), b = point(right, front);
     walls.push({ id: -(id * 8 + walls.length + 1), height: HIDEOUT_ROOF.bottom,
-      minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
-      minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) });
+      ...rect(left, back, right, front) });
   }
   const gully = kind === 'gully';
   wall(-4, -3, 4, -2.7);
@@ -72,7 +80,16 @@ function build([x, z, facing, kind]: Site, id: number): DelhiHideout {
   wall(3.7, gully ? -0.3 : -2.7, 4, 2.7);
   wall(-4, 2.7, 0.2, 3);
   wall(2.6, 2.7, 4, 3);
+  // Twin open shafts across the middle of the room. Mesh, shots, camera
+  // and sensors share these world-space cuts regardless of shop orientation.
+  const half = 1.1, rib = .15, outer = rib + half * 2;
+  const skylights = [rect(-half, -outer, half, -rib), rect(-half, rib, half, outer)];
+  const roofPanels = [
+    rect(-4, -3, -half, 3), rect(half, -3, 4, 3),
+    rect(-half, -3, half, -outer), rect(-half, -rib, half, rib), rect(-half, outer, half, 3),
+  ];
   return { ...placement, kind, id, width: 8, depth: 6, walls,
+    skylights, roofPanels,
     pocket: point(-1.4, 0), peek: point(1.4, 0), entry: point(1.4, 4.1),
     ...(gully ? { exit: point(5.1, -1.5) } : {}) };
 }
@@ -101,9 +118,17 @@ export function hideoutRoofHit(
   let hit: { t: number; id: number } | null = null;
   for (const site of intactHideouts(buildings)) {
     const span = segmentObstacleIntersection(from, to, paddedBounds(site, padding));
-    if (!span) continue;
-    const t = Math.max(span.near, near);
-    if (t <= Math.min(span.far, far) && (!hit || t < hit.t)) hit = { t, id: site.walls[0].id };
+    if (!span || span.near > far || span.far < near) continue;
+    // A ray can enter a shaft, then strike the lip on the way out.
+    for (const panel of site.roofPanels) {
+      const piece = segmentObstacleIntersection(from, to, padding ? {
+        minX: panel.minX - padding, maxX: panel.maxX + padding,
+        minZ: panel.minZ - padding, maxZ: panel.maxZ + padding,
+      } : panel);
+      if (!piece) continue;
+      const t = Math.max(piece.near, near);
+      if (t <= Math.min(piece.far, far) && (!hit || t < hit.t)) hit = { t, id: site.walls[0].id };
+    }
   }
   return hit;
 }

@@ -1,5 +1,5 @@
 import { delhiWalls } from '../game/delhi';
-import { HIDEOUT_ROOF, hideoutBounds, intactHideouts } from '../game/delhiHideouts';
+import { HIDEOUT_ROOF, intactHideouts } from '../game/delhiHideouts';
 import { segmentObstacleIntersection, type XzPoint } from '../game/physics';
 import { eyeHeight } from './infantry';
 import type { OnlineBuilding, OnlinePlayer, OnlineProjectile } from './protocol';
@@ -28,7 +28,7 @@ export function grenadeLaunch(from: OnlinePlayer, yaw: number, range: number, bu
   };
 }
 
-/** A high lob can clear masonry, but must not come down through a roof.
+/** A high lob can clear masonry, but must pass through an actual opening.
  * When a doorway is open, also try a lower arc under the lintel. */
 function clearFlightTime(from: OnlinePlayer, to: XzPoint, buildings: readonly OnlineBuilding[]) {
   const range = Math.hypot(to.x - from.x, to.z - from.z);
@@ -45,13 +45,13 @@ function clearFlightTime(from: OnlinePlayer, to: XzPoint, buildings: readonly On
       const span = segmentObstacleIntersection(from, to, wall);
       return span && Math.min(height(span.near), height(span.far)) <= wall.height + 0.05;
     })) continue;
-    if (sites.some(site => {
-      const span = segmentObstacleIntersection(from, to, hideoutBounds(site));
+    if (sites.some(site => site.roofPanels.some(panel => {
+      const span = segmentObstacleIntersection(from, to, panel);
       if (!span) return false;
       const peak = Math.max(span.near, Math.min(span.far, (rise - y) / (2 * rise)));
       return Math.min(height(span.near), height(span.far)) <= HIDEOUT_ROOF.top + 0.05
         && height(peak) >= HIDEOUT_ROOF.bottom - 0.05;
-    })) continue;
+    }))) continue;
     return time;
   }
 }

@@ -1,21 +1,19 @@
-import { Drone, EyeOff, ShieldCheck, Siren } from 'lucide-react';
-import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
-import { LOCK_SECONDS, LOST_SECONDS, underHideoutRoof } from './surveillance';
+import { Drone, Eye, EyeOff, ShieldCheck, ShieldOff, Siren } from 'lucide-react';
+import type { OnlineSnapshot } from './protocol';
+import { LOST_SECONDS, underHideoutRoof, underSkylight } from './surveillance';
 
 function warning(snapshot: OnlineSnapshot) {
   const { time, players: [self], lastDroneDownAt, drones = [], escapedAt, searchUntil } = snapshot;
-  let scanning: SurveillanceDrone | undefined;
   let lastSeen = -Infinity;
-  // Two beams may overlap. Show the most imminent lock, never the sum.
   for (const d of drones) {
-    if (d.lock > (scanning?.lock ?? 0)) scanning = d;
+    if (d.tracking) return { level: 'tracked', text: 'Detected · Break sight' };
     if (d.contact) lastSeen = Math.max(lastSeen, d.contact.time);
   }
-  if (scanning) return {
-    level: scanning.tracking ? 'tracked' : 'scanning',
-    text: scanning.tracking ? 'Detected · Break sight' : 'Scanning · Move',
-    progress: scanning.lock / LOCK_SECONDS,
-  };
+  // A roof can hide you from the air, not a patrol looking through the door.
+  if (snapshot.guardSight) return { level: 'spotted', text: 'Patrol spotted you' };
+  if (drones.length && self && underSkylight(snapshot, self)) {
+    return { level: 'exposed', text: 'Skylight · Exposed' };
+  }
   if (lastDroneDownAt !== undefined && time - lastDroneDownAt < 3) {
     return { level: 'clear', text: drones.length ? 'Drone down' : 'Airspace clear' };
   }
@@ -34,6 +32,8 @@ export function SurveillanceHud({ snapshot }: { snapshot: OnlineSnapshot }) {
   const status = warning(snapshot);
   if (!status && !alarm) return null;
   const Icon = status?.level === 'sheltered' ? ShieldCheck
+    : status?.level === 'spotted' ? Eye
+    : status?.level === 'exposed' ? ShieldOff
     : status?.level === 'clear' || status?.level === 'lost' ? EyeOff : Drone;
   return <div className={'surveillance ' + (status?.level ?? 'alert')}>
     {!!alarm && <span className="city-alarm"><Siren size={15}/>Alarm {Math.ceil(alarm)}s</span>}
@@ -41,9 +41,5 @@ export function SurveillanceHud({ snapshot }: { snapshot: OnlineSnapshot }) {
       <Icon size={17}/><b>{status.text}</b>
       {status.seconds !== undefined && <time>{Math.max(1, Math.ceil(status.seconds - 1e-7))}s</time>}
     </span>}
-    {status?.progress !== undefined && <div className="lock-meter" role="meter" aria-label="Drone detection"
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress * 100)}>
-      <i style={{ transform: 'scaleX(' + status.progress + ')' }}/>
-    </div>}
   </div>;
 }

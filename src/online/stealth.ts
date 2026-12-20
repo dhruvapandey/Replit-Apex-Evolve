@@ -86,6 +86,7 @@ export function createStealthDirector() {
   const losses: DangerZone[] = [];
   let danger: DangerZone[] = [];
   let lastEvent = 0;
+  let inContact = false;
   return {
     get danger(): readonly DangerZone[] { return danger; },
     heard(id: PlayerId, time: number) {
@@ -109,7 +110,9 @@ export function createStealthDirector() {
       trails.clear();
       losses.length = 0;
       lastEvent = 0;
+      inContact = false;
       state.alarm = 0;
+      delete state.guardSight;
       if (state.squad) surveillance.reset(state);
     },
     update(state: OnlineSnapshot, dt: number) {
@@ -135,7 +138,19 @@ export function createStealthDirector() {
       // Snap away fractional tick drift so both the HUD and the pursuit stop on time.
       const seconds = Math.round(remaining);
       state.alarm = Math.abs(remaining - seconds) < 1e-8 ? seconds : remaining;
-      if (state.squad && state.phase === 'playing') surveillance.update(state, dt);
+      if (state.squad && state.phase === 'playing') {
+        const player = players[0];
+        const guardSight = players.some(p => p.id !== 'p1' && p.lives > 0 && canSpot(p, player, state));
+        state.guardSight = guardSight;
+        const spotted = surveillance.update(state, dt, guardSight);
+        // Sound once per contact, not every frame. The siren cuts out at
+        // ten seconds even during sustained fire. Reacquisition can rearm it.
+        if (spotted && !inContact && !state.alarm) {
+          state.alarm = ALARM_SECONDS;
+          surveillance.report(state, player);
+        }
+        inContact = spotted;
+      }
       for (const p of players) {
         if (p.id === 'p1') continue;
         const trail = trails.get(p.id) ?? [];

@@ -31,7 +31,9 @@ function centerRay(state: OnlineSnapshot) {
 
 it.each(['behind', 'far', 'carrying', 'blind', 'smoked', 'wall', 'cloud', 'car'])(
   'no city alert for a casualty outside actual sight: %s', reason => {
-    const { state, guard, fallen, director } = scene();
+    const { state, guard, fallen, director, player } = scene();
+    // Keep the player out of the guard's cone to isolate discovery of a body.
+    Object.assign(player, DELHI_HIDEOUTS[11].pocket);
     expect(canSpot(guard, fallen, state)).toBe(true);
     if (reason === 'behind') fallen.z = 27;
     if (reason === 'far') fallen.z = -90;
@@ -110,7 +112,7 @@ it('uses a fixed shot cue in earshot only, never a live tracking feed', () => {
 function droneLock(state: OnlineSnapshot, x: number, z: number) {
   state.huntReport = { x, z, time: state.time };
   state.drones = [{ id: 0, mode: 'patrol', x, z, y: 28, yaw: 0, range: 42, halfAngle: 0.7,
-    hp: 40, lock: 2, tracking: true, contact: state.huntReport }];
+    hp: 40, tracking: true, contact: state.huntReport }];
 }
 
 it('keeps guards at home on alarm, pursues only on assignment and gives up when released', () => {
@@ -237,12 +239,12 @@ it('splits drone responders onto different approaches to the same contact after 
 it.each([true, false])('checks a learned ambush only with a cue and a clear throw (doorway %s)', doorway => {
   const { state, guard, player, fallen } = scene();
   const court = DELHI_HIDEOUTS[0];
-  Object.assign(guard, hideoutPoint(court, doorway ? 1.4 : -1.4, 16), { yaw: Math.PI });
-  Object.assign(player, court.pocket);
+  Object.assign(guard, hideoutPoint(court, doorway ? 1.4 : -3, 16), { yaw: Math.PI });
+  Object.assign(player, hideoutPoint(court, -3, 0));
   fallen.lives = 55;
   expect(canSpot(guard, player, state)).toBe(false);
   const watch = casualtyWatch(0.5, [{ ...court.entry, radius: 12, weight: 5 }]);
-  const fix = { ...(doorway ? court.peek : court.pocket), time: 0 };
+  const fix = { ...(doorway ? court.peek : hideoutPoint(court, -3, 0)), time: 0 };
   expect(watch(guard, state, emptyOnlineInput(), undefined, false, dt)).toBe(false);
   watch(guard, state, emptyOnlineInput(), fix, false, dt);
   state.time += 0.5;
