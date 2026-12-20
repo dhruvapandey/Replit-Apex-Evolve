@@ -17,6 +17,7 @@ export type InfantryPose = {
   reload: number;
   recoil: number;
   movement: number;
+  airborne?: number;
   sprint: number;
   time: number;
   pitch: number;

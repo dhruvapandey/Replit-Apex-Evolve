@@ -1,6 +1,7 @@
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
-import { tankPositionBlocked, type SpatialPoint, type XzPoint } from '../game/physics';
+import { segmentObstacleIntersection, tankPositionBlocked, type SpatialPoint, type XzPoint } from '../game/physics';
 import { createSeededRandom } from '../simulation/random';
+import { INFANTRY } from './infantry';
 import type { OnlinePlayer, OnlineSnapshot, Point3 } from './protocol';
 
 // These are also the cosmetic routes in human rooms. Local AI matches drive
@@ -69,7 +70,8 @@ export function createStreetCars(seed: string, players: readonly XzPoint[] = [])
 
 export const STREET_HEIGHT_SCALE = 1.18;
 const belt = .92 * STREET_HEIGHT_SCALE;
-const roof = 1.51 * STREET_HEIGHT_SCALE;
+export const CAR_ROOF = 1.51 * STREET_HEIGHT_SCALE;
+const chassis = { minX: -.88, maxX: .88, minZ: -1.94, maxZ: 1.94 };
 
 // Clip a segment in vehicle space against the belt and raked cabin separately.
 // The low bonnet is not an invisible wall at eye height.
@@ -88,9 +90,9 @@ function hullHit(car: StreetCar, a: Point3, b: Point3) {
     exit = Math.min(exit, Math.max(t0, t1));
     return enter <= exit;
   }
-  const hull = clip(a.y, dy, .16, belt) && clip(x, dx, -.88, .88) && clip(z, dz, -1.94, 1.94) ? enter : Infinity;
+  const hull = clip(a.y, dy, .16, belt) && clip(x, dx, chassis.minX, chassis.maxX) && clip(z, dz, chassis.minZ, chassis.maxZ) ? enter : Infinity;
   enter = 0; exit = 1;
-  const k = (a.y - belt) / (roof - belt), dk = dy / (roof - belt);
+  const k = (a.y - belt) / (CAR_ROOF - belt), dk = dy / (CAR_ROOF - belt);
   if (clip(k, dk, 0, 1)
     && clip(x + .14*k, dx + .14*dk, -Infinity, .82) && clip(x - .14*k, dx - .14*dk, -.82, Infinity)
     && clip(z + .61*k, dz + .61*dk, -Infinity, 1.01) && clip(z - .44*k, dz - .44*dk, -1.72, Infinity)) {
@@ -100,7 +102,7 @@ function hullHit(car: StreetCar, a: Point3, b: Point3) {
 }
 
 export function carHit(cars: Cars, from: Point3, to: Point3) {
-  if (!cars?.length || Math.min(from.y, to.y) > roof) return;
+  if (!cars?.length || Math.min(from.y, to.y) > CAR_ROOF) return;
   const x0 = Math.min(from.x, to.x) - 2.2, x1 = Math.max(from.x, to.x) + 2.2;
   const z0 = Math.min(from.z, to.z) - 2.2, z1 = Math.max(from.z, to.z) + 2.2;
   let car = -1, t = Infinity;
@@ -124,18 +126,46 @@ export function carsBlockSight(cars: Cars, from: Observer, to: Observer) {
   return !!cars?.length && !!carHit(cars, eye(from), eye(to));
 }
 
+function carSpace(car: StreetCar, point: XzPoint) {
+  const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
+  const x = point.x - car.x, z = point.z - car.z;
+  return { x: x*c - z*s, z: x*s + z*c };
+}
+
+function gapSq(car: StreetCar, point: XzPoint) {
+  const { x, z } = carSpace(car, point);
+  return Math.max(0, Math.abs(x) - chassis.maxX)**2 + Math.max(0, Math.abs(z) - chassis.maxZ)**2;
+}
+
+// Look along travel, not aim: strafing over a car should work too. At a
+// bumper allow Jump a moment before the player starts moving forward.
+export function approachingCar(cars: Cars, player: OnlinePlayer, vx: number, vz: number) {
+  if (!cars?.length) return false;
+  const speed = Math.hypot(vx, vz);
+  const reach = INFANTRY.radius + (speed ? Math.max(2.3, speed * .32) : .55);
+  const end = {
+    x: player.x + reach * (speed ? vx / speed : -Math.sin(player.yaw)),
+    z: player.z + reach * (speed ? vz / speed : -Math.cos(player.yaw)),
+  };
+  return cars.some(car => !car.roll && close(car, player, reach + 2.2)
+    && segmentObstacleIntersection(carSpace(car, player), carSpace(car, end), chassis));
+}
+
+// Only support feet arriving from above. Recheck each tick so moving
+// traffic can pass underneath without leaving the soldier in midair.
+export function carFloor(cars: Cars, player: OnlinePlayer) {
+  if (player.y < CAR_ROOF || !cars) return 0;
+  return cars.some(car => !car.roll && close(car, player, 2.6)
+    && gapSq(car, player) < INFANTRY.radius**2) ? CAR_ROOF : 0;
+}
+
 // Rounded corners allow sliding along the side of parked cars.
-export function carBlocksStep(cars: Cars, from: XzPoint, to: XzPoint) {
-  if (!cars) return false;
+export function carBlocksStep(cars: Cars, from: SpatialPoint, to: XzPoint) {
+  if (!cars || (from.y ?? 0) >= CAR_ROOF) return false;
   for (const car of cars) {
     if (car.roll || !close(car, to, 2.6)) continue;
-    const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
-    const gap = (p: XzPoint) => {
-      const x = p.x - car.x, z = p.z - car.z;
-      return Math.max(0, Math.abs(x*c-z*s)-.88)**2 + Math.max(0, Math.abs(x*s+z*c)-1.94)**2;
-    };
-    const distance = gap(to);
-    if (distance < .38**2 && distance < gap(from)) return true;
+    const distance = gapSq(car, to);
+    if (distance < INFANTRY.radius**2 && distance < gapSq(car, from)) return true;
   }
   return false;
 }
@@ -235,7 +265,7 @@ export function moveStreetCars(state: TrafficState, dt: number) {
       const tank = state.players.find(p => tankBumpedCar(car, p));
       if (tank) overturn(state, car, tank, false);
       else Object.assign(car, next);
-    } else if (state.players.some(p => p.lives > 0 && close(next, p, 2.65) && distanceSq(next,p) < distanceSq(car,p))) {
+    } else if (state.players.some(p => p.lives > 0 && p.y < CAR_ROOF && close(next, p, 2.65) && distanceSq(next,p) < distanceSq(car,p))) {
       car.speed = 0;
     } else if (cars.some(other => other !== car && close(next, other, 4.4))) {
       stop(car, state.time, !!car.panic);

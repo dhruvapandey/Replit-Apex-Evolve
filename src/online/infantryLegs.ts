@@ -82,12 +82,13 @@ export function leg(hips: THREE.Group, cloth: THREE.Material, side: number, frie
   upper.position.set(side * 96, 0, 0);
   const delta = new THREE.Vector3();
 
-  function pose(cycle: number, { movement, crouch, sprint }: InfantryPose) {
+  function pose(cycle: number, { movement, crouch, sprint, airborne = 0 }: InfantryPose) {
     const swing = Math.max(0, Math.cos(cycle) * side);
-    const lift = swing * movement * (129 + sprint * 82 - crouch * 63);
+    // Tuck the leading knee and trail the other foot instead of running in air.
+    const lift = THREE.MathUtils.lerp(swing * movement * (129 + sprint * 82 - crouch * 63), side < 0 ? 280 : 180, airborne);
     const stride = Math.sin(cycle) * movement * (302 + 95 * sprint - 165 * crouch);
     const stagger = (133 + 86 * crouch) * (1 - movement);
-    const forward = side * (stride - stagger) + crouch * (132 - 56 * movement);
+    const forward = THREE.MathUtils.lerp(side * (stride - stagger) + crouch * (132 - 56 * movement), -side * 180, airborne);
     // Tuck the back foot onto its toes to leave room for the shin. Rotate
     // around the sole's front edge rather than driving the toe underground.
     const heel = crouch * THREE.MathUtils.smoothstep(-forward, -90, 80);

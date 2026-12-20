@@ -25,7 +25,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     const model = createSoldier(id === local, Math.max(0, Number(id.slice(1)) - 2));
     scene.add(model.group);
     return { model, casualty: createCasualty(model), last: new THREE.Vector3(),
-      recoil: 0, launch: 0, movement: 0, sprint: 0, aim: 0, stride: 0, slash: 1 };
+      recoil: 0, launch: 0, movement: 0, airborne: 0, sprint: 0, aim: 0, stride: 0, slash: 1 };
   }
   const units = new Map(ids.map(id => [id, recruit(id)]));
   const directions = new THREE.Vector3();
@@ -128,6 +128,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     const speed = travel < 1 ? travel / dt : 0;
     const blend = 1 - Math.exp(-16 * dt);
     unit.movement += (Math.min(1, speed / INFANTRY.walk) - unit.movement) * blend;
+    unit.airborne += (Number(kit.vy !== 0) - unit.airborne) * blend;
     unit.sprint += (+(!ads && speed > INFANTRY.walk + 1) - unit.sprint) * blend;
     unit.aim += (+(ads && !kit.reload) - unit.aim) * (1 - Math.exp(-24 * dt));
     if (current === 'knife') {
@@ -137,7 +138,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     unit.stride += dt;
     const state: InfantryPose = {
       weapon: current, ads: unit.aim, crouch: +kit.crouch, recoil: unit.recoil, slash: unit.slash,
-      movement: unit.movement, sprint: unit.sprint, time: unit.stride, pitch,
+      movement: unit.movement, airborne: unit.airborne, sprint: unit.sprint, time: unit.stride, pitch,
       // Only bots stop firing in smoke. Keep a human's weapon visible.
       blind: player.blind, smoked: solo && !self ? player.smoked : 0, suppressed: kit.suppressed,
       reload: kit.reload && player.weapon === current && isFirearm(current) ? 1 - kit.reload / INFANTRY[current].reload : 0,

@@ -3,7 +3,7 @@ import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
 import { DELHI_HIDEOUTS, hasHideouts, hideoutRoofHit } from '../game/delhiHideouts';
 import { deployOperation, reachableBody } from './operation';
 import { advanceSquadFlash, blindFire, flashPlayer, isSquadAlert, reserveSquadFlash } from './squadFlash';
-import { carBlocksStep, carHit, damageCar, moveStreetCars } from './trafficPhysics';
+import { approachingCar, carBlocksStep, carFloor, carHit, damageCar, moveStreetCars } from './trafficPhysics';
 import {
   BREACH_RADIUS, breachCenterForImpact, pointInsideBreach, registerBreachHit,
   type BreachProgress,
@@ -141,7 +141,11 @@ export function predictOnlineMovement(
   let remaining = Math.min(dt, 5);
   while (remaining > EPSILON) {
     const step = Math.min(FIXED_STEP, remaining);
-    if (next.infantry) infantryStep(next, step, !!input.jump && remaining === dt);
+    if (next.infantry) {
+      const jump = !!input.jump && remaining === dt;
+      const vault = jump && next.y === 0 && approachingCar(cars, next, vx, vz);
+      infantryStep(next, step, jump, carFloor(cars, next), vault);
+    }
     remaining -= step;
     for (const axis of ['x', 'z'] as const) {
       const target = { x: next.x, z: next.z };

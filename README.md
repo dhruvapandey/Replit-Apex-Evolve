@@ -36,6 +36,9 @@ and 90 pistol rounds. In Evolve you start with the same supply;
 each bot gets 60 and 30. Empty guns switch automatically when no spares remain.
 The knife makes a short forward sweep on left click or **Slash**.
 
+In AI Duel and Evolve, move toward a car and press **Space** (or tap **Jump**)
+to vault it. Keep moving to cross, or stop on the roof and jump off again.
+
 In solo infantry matches, press **4** to equip the bazooka. One direct hit destroys
 a marked hideout until the next deployment. Fire once per click or tap. You get
 one rocket in generations 1–2, two in 3–4 and another every other generation.

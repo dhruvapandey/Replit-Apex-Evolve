@@ -152,7 +152,9 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
             {mode === 'squad' && 'Any sighting sounds the alarm. Violet drones roam between sectors. White rings mark hunters. '}
             {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
         </> : panel === 'controls' ? <div className="key-list">
-          {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>{hint}</div>)}
+          {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>
+            {infantry && mode !== 'online' && keys === (touch ? 'Jump' : 'Space') ? 'Jump / vault cars' : hint}
+          </div>)}
           {infantry && mode !== 'online' && <>
             <div><kbd>{touch ? 'Weapon' : '4'}</kbd>Bazooka · destroy a hideout</div>
             <div><kbd>{touch ? 'AK' : 'B'}</kbd>Toggle suppressor</div>

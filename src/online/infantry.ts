@@ -62,12 +62,12 @@ export function infantrySpeed(input: OnlineInput) {
 }
 
 /** Prediction and authority both advance one ballistic jump. No repeated impulses in mid-air. */
-export function infantryStep(player: OnlinePlayer, dt: number, jump: boolean) {
+export function infantryStep(player: OnlinePlayer, dt: number, jump: boolean, floor = 0, vault = false) {
   const kit = player.infantry;
   if (!kit) return;
-  if (jump && player.y === 0 && !kit.crouch) kit.vy = 6.4;
-  player.y = Math.max(0, player.y + (kit.vy - 11 * dt) * dt);
-  kit.vy = player.y === 0 ? 0 : kit.vy - 22 * dt;
+  if (jump && player.y === floor && !kit.crouch) kit.vy = vault ? 10 : 6.4;
+  player.y = Math.max(floor, player.y + (kit.vy - 11 * dt) * dt);
+  kit.vy = player.y === floor ? 0 : kit.vy - 22 * dt;
 }
 
 /** Switching cancels a reload; only the completed reload spends reserves. */
