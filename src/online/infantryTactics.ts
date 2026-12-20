@@ -4,6 +4,7 @@ import { delhiRoute, delhiVisible, infantryLaneClear, type DangerZone } from './
 import { INFANTRY } from './infantry';
 import { grenadeCanReach } from './infantryGrenade';
 import { canSpot } from './stealth';
+import { canSquadFlash } from './squadFlash';
 import {
   DELHI_SWEEP_SECONDS, type OnlineInput, type OnlinePlayer, type OnlineSnapshot, type PlayerId,
 } from './protocol';
@@ -33,8 +34,7 @@ export function ambushPost(home: XzPoint, skill: number) {
     const nearby = contact && time - contact.time <= DELHI_SWEEP_SECONDS + 0.01
       && distance(post, contact) <= 66;
     if (stationed && (nearby || state.operation) && time >= nextPeek && !self.infantry?.reload) {
-      // No CCTV between alarms. Periodically check the doorway instead of
-      // waiting for the player's coordinates to magically appear.
+      // A guard checks the doorway even without a reported contact.
       const angle = nearby ? angles.find(p => delhiVisible(p, contact, buildings, smokes, true)) : post.peek;
       if (angle) {
         goal = angle;
@@ -107,6 +107,7 @@ export function casualtyWatch(skill: number, previousLosses: readonly DangerZone
       until = time + 8;
       ready = time + 0.58 - 0.28 * skill;
     }
+    if (!canSquadFlash(state)) return false;
     const recent = fix && time - fix.time <= DELHI_SWEEP_SECONDS + 0.001;
     // A hard-to-avoid last doorway needs more than a path detour. Check
     // a suspected ambush once, using a recent cue rather than the player.

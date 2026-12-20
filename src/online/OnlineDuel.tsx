@@ -99,8 +99,9 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const roundTracked = useRef('');
   const resultTracked = useRef('');
   const playing = status === 'connected' && snapshot?.phase === 'playing';
-  const incoming = playing && solo && infantry && !mapOpen && self
+  const incoming = playing && solo && (infantry || squad) && !mapOpen && self
     ? incomingFlashSeconds(snapshot.projectiles, self) : undefined;
+  const mortarIncoming = solo && !mapOpen && snapshot?.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId);
   const busy = status === 'connecting' || status === 'reconnecting';
   const inRoom = snapshot !== null && playerId !== null;
 
@@ -286,10 +287,9 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
             {squad ? <SquadStatus snapshot={snapshot}/> :
               <PlayerStatus rival label={opponent?.name ?? 'WAITING FOR RIVAL'} value={rivalLives} health={infantry} />}
           </div>
-          {solo && !mapOpen && snapshot.projectiles.some(p => p.kind === 'mortar' && p.owner !== playerId)
-            && <div className="mortar-alert" role="status">Incoming mortar · Move</div>}
-          {incoming !== undefined && <div className="mortar-alert" role="alert">
-            Flash · Take cover <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span>
+          {(mortarIncoming || incoming !== undefined) && <div className="mortar-alert" role="alert">
+            {mortarIncoming && <div>Incoming mortar · Move</div>}
+            {incoming !== undefined && <div>Flash · {squad ? 'Turn away' : 'Take cover'} <span aria-hidden="true">{Math.max(0.1, incoming).toFixed(1)}s</span></div>}
           </div>}
           {!touch && infantry && <InfantryLoadout player={self} camera={camera} />}
           {!touch && !infantry && <aside className="online-loadout">
@@ -307,7 +307,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
-              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
+              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'Avoid the drone beam. White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
                 {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}

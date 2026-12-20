@@ -23,6 +23,8 @@ import { cycleWeapon, eyeHeight, INFANTRY, isInfantryWeapon, usableWeapon } from
 import { createInfantryView } from './infantryView';
 import './infantryView.css';
 import { createDelhiEffects } from './delhiEffects';
+import { createDroneView } from './droneView';
+import { SurveillanceHud } from './SurveillanceHud';
 import { createDelhiTraffic } from './delhiTraffic';
 import { createPatrolVisuals } from './delhiPatrols';
 import { createDelhiWorld } from './delhiWorld';
@@ -146,6 +148,8 @@ export function OnlineCanvas(props: Props) {
     const ids = callbacks.current.snapshot.squad ? callbacks.current.snapshot.players.map(p => p.id) : SQUAD_IDS.slice(0, 2);
     const foot = infantry ? createInfantryView(scene, host, playerId, ids, callbacks.current.solo) : null;
     const alarm = foot?.alarm ?? combatAudio!.alarm;
+    const drone = effects3D && callbacks.current.solo && callbacks.current.snapshot.squad
+      ? createDroneView(scene, effects3D.event, foot?.rotor ?? combatAudio!.rotor) : null;
     function addModel(id: PlayerId) {
       const tank = foot ? null : createArmor(id === playerId, callbacks.current.snapshot.squad ? id : undefined);
       const group = tank?.group ?? foot!.group(id);
@@ -307,6 +311,7 @@ export function OnlineCanvas(props: Props) {
     const release = () => {
       clearInput();
       alarm(0);
+      drone?.silence();
       combatAudio?.drive(-1);
       engaged = false;
       fallbackLook = false;
@@ -402,7 +407,7 @@ export function OnlineCanvas(props: Props) {
         if (!shoulder && !free) return { yaw, pitch };
         raycaster.setFromCamera(free ? pointer : fixedPointer, camera);
         const { players, buildings } = callbacks.current.snapshot;
-        return shoulderAim(raycaster.ray, eye, buildings, players, playerId, hideouts);
+        return shoulderAim(raycaster.ray, eye, buildings, players, playerId, hideouts, callbacks.current.snapshot.drone);
       }
       if (mode === 'TACTICAL') {
         if (tacticalPointer && !snapCamera) {
@@ -433,7 +438,7 @@ export function OnlineCanvas(props: Props) {
         if (mode === 'COCKPIT' || weapon === 'mortar') return {yaw, pitch};
         raycaster.setFromCamera(fixedPointer, camera);
       }
-      return chasePointer(raycaster.ray, self, callbacks.current.snapshot.buildings, visibleRivals);
+      return chasePointer(raycaster.ray, self, callbacks.current.snapshot.buildings, visibleRivals, callbacks.current.snapshot.drone);
     };
     const makeInput = (resolve = true): OnlineInput => {
       const active = engaged && callbacks.current.snapshot.phase === 'playing' && !document.hidden;
@@ -911,6 +916,7 @@ export function OnlineCanvas(props: Props) {
         mesh.position.set(projectile.x + projectile.vx * extrapolate,
           projectile.y + projectile.vy * extrapolate, projectile.z + projectile.vz * extrapolate);
       });
+      drone?.update(snapshot, idle ? 0 : dt, yaw);
       effects3D?.update(dt, selfTank.position, snapshot.smokes);
       const smokeIds = new Set(snapshot.smokes.map((cloud) => cloud.id));
       smokeClouds.forEach((mesh, id) => {
@@ -1004,7 +1010,8 @@ export function OnlineCanvas(props: Props) {
           {self.blind > 0 && <div style={{ background: '#142c36f5', border: '1px solid #d6fff4',
             borderRadius: 7, padding: '10px 16px', color: '#f4fffc', textAlign: 'center', boxShadow: '0 4px 20px #0005' }}>
             <b style={{ fontSize: 12, letterSpacing: '0.12em', whiteSpace: 'nowrap' }}>FLASH RECOVERY · {self.blind.toFixed(1)}s</b>
-            <small style={{ display: 'block', marginTop: 5, fontSize: 10, color: '#b9d6d7' }}>Keep moving. Weapons recover with vision.</small>
+            <small style={{ display: 'block', marginTop: 5, fontSize: 10, color: '#b9d6d7' }}>{props.snapshot.operation && props.snapshot.squad
+              ? 'Keep moving. Blind fire is less accurate.' : 'Keep moving. Weapons recover with vision.'}</small>
           </div>}
           {smokeSeconds > 0 && <div style={{ background: '#142c36f5', border: '1px solid #87baae',
             borderRadius: 7, padding: '10px 16px', color: '#dcf8ef', textAlign: 'center', boxShadow: '0 4px 20px #0005' }}>
@@ -1019,9 +1026,7 @@ export function OnlineCanvas(props: Props) {
         <span className="infantry-brackets" /><b /><span className="infantry-hit" /><span className="infantry-bearing" />
       </div>}
       {infantry && <div className="infantry-confirm" hidden={!playing || !captured} />}
-      {playing && !!props.snapshot.alarm && <div className="city-alarm">
-        CITY ALARM · ALL HUNTING <b>{Math.ceil(props.snapshot.alarm)}s</b>
-      </div>}
+      {playing && captured && props.snapshot.squad && <SurveillanceHud snapshot={props.snapshot}/>}
       {carryAction && (touch
         ? <button className="carry-prompt" data-game-ui onClick={() => touchInput.current?.action('carry')}>{carryAction}</button>
         : <div className="carry-prompt">G · {carryAction}</div>)}

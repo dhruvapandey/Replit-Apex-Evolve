@@ -187,7 +187,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     renderer.autoClear = true;
   }
   return {
-    unlock: audio.unlock, alarm: audio.alarm, event, pose, render, sync,
+    unlock: audio.unlock, alarm: audio.alarm, rotor: audio.rotor, event, pose, render, sync,
     fallen(player: OnlinePlayer, dt: number) {
       const unit = units.get(player.id)!;
       if (player.id === carrying) {

@@ -2,6 +2,7 @@ import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
 import { DELHI_HIDEOUTS, hasHideouts } from '../game/delhiHideouts';
 import { deployOperation, reachableBody } from './operation';
+import { advanceSquadFlash, blindFire, flashPlayer, reserveSquadFlash } from './squadFlash';
 import { carBlocksStep, carHit, damageCar, moveStreetCars } from './trafficPhysics';
 import {
   BREACH_RADIUS, breachCenterForImpact, pointInsideBreach, registerBreachHit,
@@ -44,7 +45,8 @@ export const INFANTRY_SPAWNS: Record<PlayerId, [number, number]> = {
 };
 const EPSILON = 1e-7;
 type Obstacle = ArenaObstacle & { id: number; height: number };
-type Collision = { t: number; building?: number; car?: number; player?: PlayerId; headshot?: boolean };
+type Attack = InfantryWeapon | OnlineProjectile['kind'];
+type Collision = { t: number; building?: number; car?: number; player?: PlayerId; headshot?: boolean; drone?: true };
 type ReceivedInput = {
   value: OnlineInput;
   at: number;
@@ -254,6 +256,11 @@ export function tankIntersection(from: Point3, to: Point3, tank: Point3) {
   return cylinderIntersection(from, to, tank, 1.8, -0.1, 2.1);
 }
 
+/** Match the rotors and suspended camera. Shared by third-person aim and hit resolution. */
+export function droneIntersection(from: Point3, to: Point3, drone: Point3) {
+  return cylinderIntersection(from, to, drone, 1.15, -0.55, 0.4);
+}
+
 export function soldierIntersection(from: Point3, to: Point3, player: OnlinePlayer) {
   const neck = eyeHeight(player) - 0.16;
   const head = cylinderIntersection(from, to, player, 0.185, neck, eyeHeight(player) + 0.19);
@@ -370,6 +377,10 @@ export class OnlineSimulation {
     if (this.rematch.size !== this.state.players.length || !this.state.players.every((p) => p.connected)) return;
     this.state.round += 1;
     delete this.state.radar;
+    delete this.state.squadFlashCooldown;
+    delete this.state.alarmFlashUsed;
+    delete this.state.drone;
+    delete this.state.droneCooldown;
     this.state.players = this.state.players.map((p) => ({ ...this.createPlayer(p.id, p.name), ready: true }));
     this.state.buildings = this.createBuildings(this.state.arenaId);
     this.state.projectiles = [];
@@ -466,6 +477,8 @@ export class OnlineSimulation {
       return;
     }
     if (this.state.phase !== 'playing') return;
+    const operationSquad = this.state.operation && this.state.squad;
+    if (operationSquad) advanceSquadFlash(this.state, FIXED_STEP);
     const movement = this.state.players.map((player) => {
       const received = this.inputs.get(player.id);
       const fresh = received && this.state.time - received.at <= ONLINE_INPUT_TIMEOUT + EPSILON;
@@ -533,8 +546,11 @@ export class OnlineSimulation {
     }
     const body = this.state.carrying && this.state.players.find(p => p.id === this.state.carrying);
     if (body) Object.assign(body, { x: this.state.players[0].x, z: this.state.players[0].z, y: 0 });
-    for (const { player, fireInput, smokeInput, flashInput, residual } of movement) {
-      if (player.lives <= 0 || player.blind > 0) continue;
+    for (const { player, fireInput: requested, smokeInput, flashInput, residual } of movement) {
+      if (player.lives <= 0) continue;
+      const blind = player.blind > 0;
+      if (blind && (!operationSquad || player.id !== 'p1' || !requested || requested.weapon === 'knife')) continue;
+      const fireInput = blind && requested ? blindFire(requested, this.state.tick, player.blind) : requested;
       if (fireInput) {
         if (player.infantry && isInfantryWeapon(fireInput.weapon) && player.cannonCooldown <= EPSILON) {
           const weapon = usableWeapon(player.infantry, fireInput.weapon);
@@ -561,11 +577,12 @@ export class OnlineSimulation {
           this.launch(player, 'mortar', fireInput);
         }
       }
+      if (blind) continue;
       if (smokeInput && player.smoke > 0) {
         player.smoke -= 1;
         this.launch(player, 'smoke', smokeInput);
       }
-      if (flashInput && player.flash > 0) {
+      if (flashInput && player.flash > 0 && (player.id === 'p1' || reserveSquadFlash(this.state))) {
         player.flash -= 1;
         this.launch(player, 'flash', flashInput);
       }
@@ -611,7 +628,7 @@ export class OnlineSimulation {
       const distance = Math.hypot(dx, dy, dz);
       if (distance > nearest || dx * aim.x + dy * aim.y + dz * aim.z < 0.8 * distance) continue;
       const end = { x: rival.x, y, z: rival.z };
-      const hit = this.firstCollision(from, end, player.id);
+      const hit = this.firstCollision(from, end, player.id, 'knife');
       if (hit?.player !== rival.id) continue;
       nearest = distance;
       target = rival.id;
@@ -624,11 +641,15 @@ export class OnlineSimulation {
     const kit = player.infantry;
     if (!kit || kit.reload > 0 || !kit[weapon]) return;
     const { from, to } = fireRay(player, kit, weapon, input);
-    const hit = this.firstCollision(from, to, player.id);
+    const hit = this.firstCollision(from, to, player.id, weapon);
     const at = hit ? lerpPoint(from, to, hit.t) : to;
     this.event('shot', from, { owner: player.id, weapon, end: at,
       ...(kit.suppressed && weapon === 'rifle' ? { suppressed: true } : {}) });
     if (!hit) return;
+    if (hit.drone) {
+      this.hitDrone(at, weapon);
+      return;
+    }
     if (hit.car !== undefined) damageCar(this.state, hit.car, at);
     if (!hit.player) {
       this.event('impact', at, { owner: player.id, weapon });
@@ -676,13 +697,13 @@ export class OnlineSimulation {
     const projectile: OnlineProjectile = {
       id: this.nextId++, owner: player.id, kind, ...muzzle, vx, vy, vz, life: kind === 'cannon' ? 5 : 12,
     };
-    const clip = this.firstCollision(origin, muzzle, player.id, false);
+    const clip = this.firstCollision(origin, muzzle, player.id, kind, false);
     this.event('shot', clip ? lerpPoint(origin, muzzle, clip.t) : muzzle, { owner: player.id, weapon: kind });
     if (clip) this.resolveProjectile(projectile, clip, origin, muzzle);
     else this.state.projectiles.push(projectile);
   }
 
-  private firstCollision(from: Point3, to: Point3, owner: PlayerId, hitTanks = true): Collision | null {
+  private firstCollision(from: Point3, to: Point3, owner: PlayerId, weapon: Attack, hitPlayers = true): Collision | null {
     const { obstacles, ramps } = liveGeometry(this.state.arenaId, this.state.buildings, hasHideouts(this.state));
     let first: Collision | null = null;
     const consider = (t: number | null, extra: Omit<Collision, 't'> = {}) => {
@@ -697,7 +718,11 @@ export class OnlineSimulation {
     for (const ramp of ramps) consider(rampIntersection(from, to, ramp));
     const car = carHit(this.state.cars, from, to);
     if (car) consider(car.t, { car: car.car });
-    if (hitTanks) for (const player of this.state.players) {
+    if (owner === 'p1' && this.state.operation && this.state.squad && this.state.drone
+      && weapon !== 'smoke' && weapon !== 'flash' && weapon !== 'knife') {
+      consider(droneIntersection(from, to, this.state.drone), { drone: true });
+    }
+    if (hitPlayers) for (const player of this.state.players) {
       if (this.state.squad && owner !== 'p1' && player.id !== 'p1') continue;
       if (player.id === owner || player.lives <= 0) continue;
       if (player.infantry) {
@@ -720,7 +745,7 @@ export class OnlineSimulation {
         z: from.z + projectile.vz * FIXED_STEP,
       };
       projectile.vy -= gravity * FIXED_STEP;
-      const collision = this.firstCollision(from, to, projectile.owner);
+      const collision = this.firstCollision(from, to, projectile.owner, projectile.kind);
       if (collision) {
         this.resolveProjectile(projectile, collision, from, to);
       } else if (projectile.life > 0 && Math.abs(to.x) < 220 && Math.abs(to.z) < 220) {
@@ -731,8 +756,29 @@ export class OnlineSimulation {
     this.state.projectiles = survivors;
   }
 
+  private hitDrone(point: Point3, weapon: Attack) {
+    const drone = this.state.drone;
+    if (!drone) return;
+    drone.hp -= weapon === 'rifle' ? 8 : weapon === 'pistol' ? 5 : 40;
+    if (drone.hp > 0) {
+      this.event('impact', point, { owner: 'p1', weapon });
+      return;
+    }
+    // The airborne explosion is visual only: don't run the ground blast or
+    // hideout destruction logic on anyone sheltering beneath the drone.
+    this.event('blast', drone, { owner: 'p1', weapon });
+    delete this.state.drone;
+    this.state.droneCooldown = 60;
+    this.state.hunters = [];
+    delete this.state.squadHunter;
+  }
+
   private resolveProjectile(projectile: OnlineProjectile, collision: Collision, from: Point3, to: Point3) {
     const point = lerpPoint(from, to, collision.t);
+    if (collision.drone) {
+      this.hitDrone(point, projectile.kind);
+      return;
+    }
     const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     // Nudge outside the struck surface so cover protects the far side, not the blast side.
     const blast = lerpPoint(from, to, Math.max(0, collision.t - (length ? 0.025 / length : 0)));
@@ -793,11 +839,17 @@ export class OnlineSimulation {
       this.event('smoke', blast, { owner: projectile.owner, weapon: 'smoke', ...(affected ? { affected } : {}) });
     } else {
       let affected = 0;
+      const squadFlash = this.state.operation && this.state.squad && projectile.owner !== 'p1';
+      // A throw already in flight when the drone launches still counts.
+      if (squadFlash && (this.state.alarm || this.state.drone)) this.state.alarmFlashUsed = true;
       for (const player of this.state.players) {
         if (player.lives && player.id !== projectile.owner && (!this.state.squad || player.id === 'p1' || projectile.owner === 'p1')
           && Math.hypot(player.x - blast.x, player.y - blast.y, player.z - blast.z) <= 18
           && !this.blocked(blast, player, obstacles)) {
-          player.blind = 5;
+          if (squadFlash) {
+            if (player.flashImmunity || player.blind) continue;
+            flashPlayer(player, blast);
+          } else player.blind = 5;
           if (player.infantry) affected++;
         }
       }

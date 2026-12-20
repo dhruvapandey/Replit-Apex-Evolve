@@ -12,8 +12,8 @@ export function SquadStatus({ snapshot }: { snapshot: OnlineSnapshot }) {
   const alive = snapshot.players.filter(p => p.id !== 'p1' && p.lives > 0);
   return <div className="online-player-hud rival squad-status">
     <small style={{ color: hunter?.color }}>
-      {snapshot.alarm ? 'All hunting' : (snapshot.hunters?.length ?? 0) > 1 ? snapshot.hunters!.length + ' hunting'
-        : hunter ? <><span>Hunting · </span>{hunter.name}</> : snapshot.infantry && alive.length ? 'Hunt guards' : 'Hostiles'}
+      {(snapshot.hunters?.length ?? 0) > 1 ? snapshot.hunters!.length + ' hunting'
+        : hunter ? <><span>Hunting · </span>{hunter.name}</> : snapshot.operation ? 'On patrol' : 'Hostiles'}
     </small>
     <strong aria-label={alive.length + ' hostiles remaining'}>{alive.length}<span> / {snapshot.players.length - 1}</span></strong>
     <div className="online-life-pips">
@@ -70,5 +70,6 @@ export function SquadDebrief({ snapshot }: { snapshot: OnlineSnapshot }) {
       : next < power ? 'Retry this generation against the same squad with slower reactions and less accurate fire.'
       : 'Retry this generation at minimum AI power. The squad keeps its current traits.'}
     <strong>AI power · {powerLabel(power)}{next !== power && ' → ' + powerLabel(next)}</strong>
+    {!!snapshot.stealthBonus && <strong>Stealth bonus · +{snapshot.stealthBonus}</strong>}
   </p>;
 }

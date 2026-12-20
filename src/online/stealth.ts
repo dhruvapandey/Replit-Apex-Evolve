@@ -5,6 +5,7 @@ import { delhiVisible, type DangerZone } from './delhiNavigation';
 import { eyeHeight } from './infantry';
 import type { OnlinePlayer, OnlineSnapshot, PlayerId } from './protocol';
 import { carHit, carsBlockSight } from './trafficPhysics';
+import { createSurveillance } from './surveillance';
 
 export const ALARM_SECONDS = 10;
 
@@ -17,7 +18,7 @@ export function sightCone(self: OnlinePlayer, state: OnlineSnapshot) {
   return { range: blind ? 0 : range, halfAngle };
 }
 
-/** Alarm tracking tells a hunter where to go, never grants sight through cover. */
+/** A radio report can direct a search, but never grants sight through cover. */
 export function canSpot(self: OnlinePlayer, other: OnlinePlayer, state: OnlineSnapshot) {
   if (state.carrying === other.id) return false;
   const { range, halfAngle } = sightCone(self, state);
@@ -77,6 +78,7 @@ type Contact = XzPoint & { time: number };
 /** Per local run only. Separated from the network simulation and its room
  * snapshots: there is no cross-user tracking or hidden live player feed. */
 export function createStealthDirector() {
+  const surveillance = createSurveillance();
   const dead = new Set<PlayerId>();
   const reported = new Set<PlayerId>();
   const heard = new Map<PlayerId, Contact>();
@@ -108,6 +110,7 @@ export function createStealthDirector() {
       losses.length = 0;
       lastEvent = 0;
       state.alarm = 0;
+      if (state.squad) surveillance.reset(state);
     },
     update(state: OnlineSnapshot, dt: number) {
       if (!state.operation || (state.phase !== 'playing' && state.phase !== 'finished')) return;
@@ -120,6 +123,7 @@ export function createStealthDirector() {
           : event.weapon === 'pistol' ? 50
           : event.weapon === 'bazooka' || event.weapon === 'cannon' || event.weapon === 'mortar' ? 128 : 0;
         if (!radius) continue;
+        if (state.squad && radius >= 50) surveillance.hear(event, time);
         for (const p of players) {
           if (p.id !== 'p1' && p.lives && Math.hypot(p.x - event.x, p.z - event.z) <= radius) {
             heard.set(p.id, { x: event.x, z: event.z, time });
@@ -131,6 +135,7 @@ export function createStealthDirector() {
       // Snap away fractional tick drift so both the HUD and the pursuit stop on time.
       const seconds = Math.round(remaining);
       state.alarm = Math.abs(remaining - seconds) < 1e-8 ? seconds : remaining;
+      if (state.squad && state.phase === 'playing') surveillance.update(state, dt);
       for (const p of players) {
         if (p.id === 'p1') continue;
         const trail = trails.get(p.id) ?? [];
@@ -155,7 +160,10 @@ export function createStealthDirector() {
           && players.some(ally => ally.id !== 'p1' && ally.lives && canSpot(ally, p, state))) {
           reported.add(p.id);
           // Reports during a lockdown count as seen, but never prolong or queue another alarm.
-          if (!wasAlerted) state.alarm = ALARM_SECONDS;
+          if (!wasAlerted && !state.alarm) {
+            state.alarm = ALARM_SECONDS;
+            if (state.squad) surveillance.report(state, p);
+          }
         }
       }
     },

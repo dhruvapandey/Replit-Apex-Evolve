@@ -52,15 +52,23 @@ it('waits for control, pauses the bot and radar during map use, then resets on r
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it.each([false, true])('keeps guards back and retries a loss at reduced power (infantry: %s)', infantry => {
+it.each([false, true])('patrols without a chase, fights a visible player and retries at reduced power (infantry: %s)', infantry => {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
   vi.stubGlobal('document', { hidden: false });
   vi.spyOn(Math, 'random').mockReturnValue(0.25);
+  const step = OnlineSimulation.prototype.step;
+  let live!: OnlineSnapshot;
+  vi.spyOn(OnlineSimulation.prototype, 'step').mockImplementation(function(this: OnlineSimulation, dt) {
+    live = this.state;
+    step.call(this, dt);
+  });
   let state!: OnlineSnapshot;
   const session = startSolo(connection => { state = connection.snapshot!; }, true, infantry);
   try {
-    expect(state).toMatchObject({ squad: true, generation: 1, retries: 0, squadHunter: 'p3', squadPower: 1 });
+    expect(state).toMatchObject({ squad: true, generation: 1, retries: 0, squadPower: 1 });
+    expect(state.hunters).toEqual([]);
+    expect(state.squadHunter).toBeUndefined();
     expect(state.players.map(player => player.name)).toEqual(['You', ...operationRoster(1).map(member => member.name)]);
     const start = state.players.map(player => [player.x, player.z]);
     const lives = [infantry ? 100 : 5, ...Array(8).fill(infantry ? 55 : 1)];
@@ -69,16 +77,21 @@ it.each([false, true])('keeps guards back and retries a loss at reduced power (i
     vi.advanceTimersByTime(8000);
     expect(state.phase).toBe('playing');
     const displacement = state.players.map((p, i) => Math.hypot(p.x - start[i][0], p.z - start[i][1]));
-    expect(displacement[2]).toBeGreaterThan(12);
-    expect(state.hunters).toHaveLength(2);
-    state.players.forEach((p, i) => {
-      if (!state.hunters!.includes(p.id)) expect(displacement[i]).toBeLessThan(30);
-    });
-    vi.advanceTimersByTime(90000);
+    expect(displacement.filter(d => d > 3).length).toBeGreaterThanOrEqual(3);
+    expect(state.hunters).toEqual([]);
+    expect(Math.max(...displacement)).toBeLessThan(33);
+    // A hidden, stationary player no longer loses automatically. Put them
+    // in plain sight so real guard fire drives the rest of this test.
+    live.cars = [];
+    Object.assign(live.players[0], { x: -80, z: 0 });
+    Object.assign(live.players[2], { x: -80, z: 14, yaw: 0 });
+    vi.advanceTimersByTime(30000);
     expect(state.phase).toBe('finished');
     expect(state.squadLeader?.hits).toBeGreaterThan(0);
     session.rematch();
-    expect(state).toMatchObject({ round: 2, generation: 1, retries: 1, squadPower: 0.92, squadHunter: 'p3' });
+    expect(state).toMatchObject({ round: 2, generation: 1, retries: 1, squadPower: 0.92 });
+    expect(state.hunters).toEqual([]);
+    expect(state.squadHunter).toBeUndefined();
     expect(state.squadLeader).toBeUndefined();
     expect(state.phase).toBe('countdown');
     expect(state.players.map(player => player.lives)).toEqual(lives);

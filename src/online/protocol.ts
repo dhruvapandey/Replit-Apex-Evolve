@@ -43,6 +43,18 @@ export type InfantryState = {
 export type OnlinePhase = 'waiting' | 'countdown' | 'playing' | 'paused' | 'finished';
 export type Point3 = { x: number; y: number; z: number };
 
+/** Local Evolve only. Contact is a sighting, never a reference to the player. */
+export type SurveillanceDrone = Point3 & {
+  yaw: number;
+  range: number;
+  halfAngle: number;
+  life: number;
+  hp: number;
+  lock: number;
+  tracking: boolean;
+  contact?: XzPoint & { time: number };
+};
+
 export type OnlineInput = {
   seq: number;
   moveX: number;
@@ -79,6 +91,7 @@ export type OnlinePlayer = Point3 & {
   smoke: number;
   flash: number;
   blind: number;
+  flashImmunity?: number;
   smoked: number;
   weapon: OnlineWeapon;
   mortarAmmo: number;
@@ -130,6 +143,12 @@ export type OnlineSnapshot = {
   operation?: boolean;
   hunters?: PlayerId[];
   alarm?: number;
+  drone?: SurveillanceDrone;
+  droneCooldown?: number;
+  alarmFlashUsed?: boolean;
+  squadFlashCooldown?: number;
+  stealthBonus?: number;
+  escapedAt?: number;
   carrying?: PlayerId;
   cars?: StreetCar[];
   /** Present only in a local duel. Human rooms never receive an AI role. */

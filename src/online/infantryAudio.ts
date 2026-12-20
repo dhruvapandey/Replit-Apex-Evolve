@@ -1,5 +1,6 @@
 import { isPlatformAudioMuted, subscribeToPlatformMute } from '../platformAudio';
 import { createCityAlarm } from '../game/cityAlarm';
+import { createRotorAudio } from '../game/rotorAudio';
 import type { OnlineEvent } from './protocol';
 
 /** Dry transients, mechanical clicks and short city reflections. All layers
@@ -94,6 +95,7 @@ export function createInfantryAudio() {
   return {
     unlock, event,
     alarm: createCityAlarm(() => output?.bus),
+    rotor: createRotorAudio(() => output?.bus),
     drawKnife() {
       layer(950, 0.13, 0.39, 0, 0.19);
       layer(3600, 0.25, 0.23, 0.048, 0.21, 2.7);

@@ -107,7 +107,12 @@ it('uses a fixed shot cue in earshot only, never a live tracking feed', () => {
   expect(director.heard(guard.id, state.time)?.z).toBe(21);
 });
 
-it('switches a stationary guard to a pursuit on alarm, but requires sight to fire', () => {
+function droneLock(state: OnlineSnapshot, x: number, z: number) {
+  state.drone = { x, z, y: 28, yaw: 0, range: 42, halfAngle: 0.7,
+    life: 26, hp: 40, lock: 2, tracking: true, contact: { x, z, time: state.time } };
+}
+
+it('keeps guards at home on alarm, pursues only on assignment and gives up when released', () => {
   const { state, guard, fallen, player, director } = scene();
   Object.assign(guard, { x: 0, z: 0, yaw: 0 });
   Object.assign(player, { x: 50, z: 33 });
@@ -115,10 +120,59 @@ it('switches a stationary guard to a pursuit on alarm, but requires sight to fir
   const think = createDelhiBot(guard.id, undefined, director);
   expect(think(state)).toMatchObject({ moveX: 0, moveZ: 0, fire: false });
   state.alarm = ALARM_SECONDS;
+  expect(think(state)).toMatchObject({ moveX: 0, moveZ: 0, fire: false });
+  droneLock(state, 26, 0);
+  expect(think(state)).toMatchObject({ moveX: 0, moveZ: 0, fire: false });
+  state.hunters = [guard.id];
   const pursuit = think(state);
   expect(pursuit.moveX).toBeGreaterThan(0);
   expect(pursuit.fire).toBe(false);
   expect(pursuit.sprint).toBe(true);
+  Object.assign(guard, { x: 17 });
+  state.hunters = [];
+  expect(think(state).moveX).toBeLessThan(0);
+});
+
+it.each([true, false])('never steers by hidden movement or radar, even on alarm (infantry: %s)', infantry => {
+  function actions(playerX: number, assigned: boolean) {
+    const { state, guard, fallen, player, director } = scene(infantry);
+    // Use the mortar specialist: it previously had a private radar feed.
+    Object.assign(guard, { id: 'p6', name: 'Gunner', x: 0, z: 0, yaw: 0 });
+    fallen.lives = 55;
+    Object.assign(player, { x: playerX, z: 0 });
+    state.radar = { p1: { x: playerX, z: 0 }, p2: { x: 0, z: 0 }, time: 0 };
+    state.alarm = ALARM_SECONDS;
+    droneLock(state, -80, 0);
+    state.drone!.tracking = false;
+    if (assigned) state.hunters = [guard.id];
+    const think = createDelhiBot(guard.id, undefined, director);
+    const before = think(state);
+    state.time += 7;
+    state.radar.time = state.time;
+    return [before, think(state)];
+  }
+  for (const assigned of [false, true]) {
+    const east = actions(89, assigned);
+    expect(actions(-112, assigned)).toEqual(east);
+    if (assigned) expect(east[0].moveX).toBeLessThan(0);
+  }
+});
+
+it('keeps fighting rather than holding another flash while the team cooldown is active', () => {
+  const { state, guard, director } = scene();
+  Object.assign(guard, { id: 'p6', name: 'Gunner' });
+  state.alarm = ALARM_SECONDS;
+  state.alarmFlashUsed = true;
+  const think = createDelhiBot(guard.id, undefined, director);
+  let shots = 0;
+  for (let i = 0; i < 3 * ONLINE_TICK_RATE; i++) {
+    const action = think(state);
+    if (action.fire) shots++;
+    expect(action.flash).toBe(false);
+    state.time += dt;
+    guard.yaw = action.yaw;
+  }
+  expect(shots).toBeGreaterThan(0);
 });
 
 it.each([true, false])('reroutes after a lethal approach, without sharing hidden kills mid-round (infantry: %s)', infantry => {
@@ -165,12 +219,13 @@ it('checks the doorway when a coarse sector scan lands outside a hideout', () =>
   expect(player.lives).toBeLessThan(100);
 });
 
-it('splits alarm responders onto different approaches to the same contact', () => {
+it('splits drone responders onto different approaches to the same contact after the siren stops', () => {
   const { state, player, guard, fallen } = scene();
   Object.assign(guard, { x: -26, z: 0, yaw: 0 });
   Object.assign(fallen, { x: -26, z: 0, yaw: 0, lives: 55 });
   Object.assign(player, { x: 26, z: 0 });
-  state.alarm = ALARM_SECONDS;
+  droneLock(state, player.x, player.z);
+  state.hunters = [guard.id, fallen.id];
   const left = createDelhiBot(guard.id)(state);
   const right = createDelhiBot(fallen.id)(state);
   expect(left.moveX).toBeGreaterThan(0);

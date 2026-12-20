@@ -2,7 +2,8 @@ import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
 import { hasHideouts } from '../game/delhiHideouts';
 import type { EnemyRole } from '../game/enemyAi';
 import { tankPositionBlocked, type XzPoint } from '../game/physics';
-import { delhiVisible, infantryLaneClear } from './delhiNavigation';
+import { createSeededRandom } from '../simulation/random';
+import { delhiRoute, delhiVisible, infantryLaneClear } from './delhiNavigation';
 import type { OnlineInput, OnlinePlayer, OnlineSnapshot } from './protocol';
 
 const distance = (a: XzPoint, b: XzPoint) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -11,6 +12,41 @@ function street(point: XzPoint, state: OnlineSnapshot) {
   return Math.max(Math.abs(point.x), Math.abs(point.z)) < DELHI_LIMIT - 2
     && !tankPositionBlocked(point, DELHI_WATER)
     && !tankPositionBlocked(point, delhiWalls(state.buildings));
+}
+
+/** Each guard picks its own patrol legs and pauses. No player positions or
+ * radar fixes are used, including while the drone is searching. */
+export function sectorPatrol(home: XzPoint, role: EnemyRole, seed: string) {
+  const rng = createSeededRandom(seed);
+  const reach = role === 'marksman' ? 6 : role === 'artillery' ? 10 : role === 'sprinter' ? 24 : 18;
+  let next = reach <= 10 ? rng.range(4, 7) : 0;
+  let path: XzPoint[] = [];
+  return (self: XzPoint, state: OnlineSnapshot, elapsed: number) => {
+    if (elapsed >= next) {
+      const first = rng.int(0, 3);
+      const stride = rng.range(reach * 0.64, reach);
+      const onFoot = hasHideouts(state);
+      path = [];
+      for (let i = 0; i < 4; i++) {
+        const angle = (first + i) * Math.PI / 2 + rng.range(-0.19, 0.19);
+        const goal = { x: home.x + stride * Math.sin(angle), z: home.z + stride * Math.cos(angle) };
+        if (!street(goal, state) || distance(self, goal) < stride * 0.55) continue;
+        const route = delhiRoute(self, goal, state.buildings, onFoot).slice(1);
+        // Avoid a long detour around an entire block while on local patrol.
+        if (!route.length || route.some(p => distance(home, p) > reach + 2)) continue;
+        path = route;
+        break;
+      }
+      // While waiting, turn to inspect side streets. Also replan after a
+      // traffic jam or engagement interrupts the route.
+      next = elapsed + rng.range(6, 10);
+    }
+    while (path.length && distance(path[0], self) < 0.3) {
+      path.shift();
+      if (!path.length) next = elapsed + rng.range(1.5, 4);
+    }
+    return path[0];
+  };
 }
 
 /** A post spans one stretch of street, not a succession of routes toward the enemy. */
@@ -70,7 +106,7 @@ export function steerSquad(
   }
   if (dodgeHorizon) evade(input, self, state, dodgeHorizon);
   // Leave enough margin for one tick of sprint, even on an evasive step.
-  if (guardPost && distance(self, guardPost) > 11) {
+  if (guardPost && distance(self, guardPost) > (state.operation ? 26 : 11)) {
     input.moveX = (guardPost.x - self.x) / 16;
     input.moveZ = (guardPost.z - self.z) / 16;
     input.sprint = false;

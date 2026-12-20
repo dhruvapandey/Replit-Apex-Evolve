@@ -3,6 +3,7 @@ import {
   subscribeToPlatformMute,
 } from '../platformAudio';
 import { createCityAlarm } from './cityAlarm';
+import { createRotorAudio } from './rotorAudio';
 
 export type CombatSound =
   | 'player-cannon'
@@ -340,5 +341,6 @@ export function createCombatAudio() {
     sampleRequests.clear();
   };
 
-  return { close, play, toggleMuted, unlock, drive, alarm: createCityAlarm(() => master) };
+  return { close, play, toggleMuted, unlock, drive,
+    alarm: createCityAlarm(() => master), rotor: createRotorAudio(() => master) };
 }

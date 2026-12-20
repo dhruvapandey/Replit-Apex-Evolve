@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
-import { CHASE_DISTANCE, CHASE_FOV, CHASE_PIVOT, CHASE_RETICLE_Y, CLASSIC_FOV, chaseAngles, chasePointer, edgePan, mouseLook } from './mouseAim';
+import { PerspectiveCamera, Ray, Raycaster, Vector2, Vector3 } from 'three';
+import { CHASE_DISTANCE, CHASE_FOV, CHASE_PIVOT, CHASE_RETICLE_Y, CLASSIC_FOV, chaseAngles, chasePointer, edgePan, mouseLook, shoulderAim } from './mouseAim';
+import { droneIntersection } from './simulation';
 
 function chaseView(x: number, z: number) {
   const camera = new PerspectiveCamera(CHASE_FOV, 16/9, 0.08, 1000);
@@ -12,6 +13,18 @@ function chaseView(x: number, z: number) {
 }
 
 describe('duel mouse response', () => {
+  it.each([true, false])('converges the third-person sight on a nearby drone (infantry: %s)', infantry => {
+    const player = new Vector3(-80, 0, 26);
+    const eye = new Vector3(-80, infantry ? 1.65 : 1.12, 26);
+    const drone = new Vector3(-80, 9, 13);
+    const camera = infantry ? new Vector3(-79.32, 2, 29) : chaseView(-80, 26).position;
+    const ray = new Ray(camera, drone.clone().sub(camera).normalize());
+    const { yaw, pitch } = infantry ? shoulderAim(ray, eye, [], [], 'p1', true, drone)
+      : chasePointer(ray, player, [], [], drone);
+    const end = new Vector3(-Math.sin(yaw), Math.tan(pitch), -Math.cos(yaw)).multiplyScalar(30).add(eye);
+    expect(droneIntersection(eye, end, drone)).not.toBeNull();
+  });
+
   it('matches classic cockpit sensitivity and field of view', () => {
     expect(CLASSIC_FOV).toBe(58);
     const flick = mouseLook(0, 0, 640, -360, 1, false, false);

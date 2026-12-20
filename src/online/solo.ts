@@ -25,15 +25,6 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
   for (const rival of rivals) game.join(rival.id, rival.name);
   game.setReady('p1', true);
   for (const rival of rivals) game.setReady(rival.id, true);
-  function assignHunters() {
-    if (!squad) return;
-    const state = game.state;
-    const mobile = state.players.slice(1).filter(p => p.lives && /^(Scout|Flanker|Marshal|Dodger)/.test(p.name));
-    const second = mobile.length > 1 ? mobile[1 + (state.round % (mobile.length - 1))] : undefined;
-    state.hunters = state.alarm ? state.players.slice(1).filter(p => p.lives).map(p => p.id)
-      : mobile.slice(0,1).map(p => p.id).concat(second ? [second.id] : []);
-    state.squadHunter = state.hunters[0];
-  }
   function deployRivals() {
     Object.assign(game.state, evolution.progress());
     if (duel) {
@@ -45,7 +36,6 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
       rivals.map(({ id }, i) => [id, evolution.genomes[duel?.index ?? i].ambush]),
     );
     director.deploy(game.state);
-    assignHunters();
   }
   deployRivals();
   function emit() {
@@ -75,7 +65,6 @@ export function startSolo(publish: (state: OnlineConnection) => void, squad = fa
         game.step(step);
         evolution.observe(game.state, step);
         director.update(game.state, step);
-        assignHunters();
       } else game.step(step);
     }
     emit();
