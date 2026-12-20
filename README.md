@@ -66,8 +66,9 @@ Winning in Evolve or AI Duel gives one more smoke and flash, plus 5% of the
 starting health, sprint speed (up to double), gun fire rate and infantry ammo.
 Infantry bursts tighten, and tanks gain faster shells and mortar reloads.
 
-Fallen opponents stay until the next round. Seeing a casualty triggers a 25-second
-city alarm. All survivors track you until it clears. On foot use **G** near a body
+Fallen opponents stay until the next round. Seeing a casualty triggers a 10-second
+city alarm. All survivors track you until it clears. Further sightings during
+the countdown don't extend it. On foot use **G** near a body
 to carry it, then **G** again to drop it behind cover. Infantry can throw only flash and smoke;
 neither does damage. Flashed bots shield their eyes and stagger, while bots in
 smoke cover their faces and scramble for clear air. A confirmed knife strike

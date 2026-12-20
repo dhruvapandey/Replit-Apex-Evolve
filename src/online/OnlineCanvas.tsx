@@ -145,6 +145,7 @@ export function OnlineCanvas(props: Props) {
 
     const ids = callbacks.current.snapshot.squad ? callbacks.current.snapshot.players.map(p => p.id) : SQUAD_IDS.slice(0, 2);
     const foot = infantry ? createInfantryView(scene, host, playerId, ids, callbacks.current.solo) : null;
+    const alarm = foot?.alarm ?? combatAudio!.alarm;
     function addModel(id: PlayerId) {
       const tank = foot ? null : createArmor(id === playerId, callbacks.current.snapshot.squad ? id : undefined);
       const group = tank?.group ?? foot!.group(id);
@@ -305,6 +306,7 @@ export function OnlineCanvas(props: Props) {
     };
     const release = () => {
       clearInput();
+      alarm(0);
       combatAudio?.drive(-1);
       engaged = false;
       fallbackLook = false;
@@ -785,6 +787,7 @@ export function OnlineCanvas(props: Props) {
       visibleRivals.length = 0;
       models.forEach(model => { model.group.visible = false; });
       const smoothing = 1 - Math.exp(-(infantry ? 36 : 15) * dt);
+      if (engaged && snapshot.phase === 'playing') alarm(snapshot.alarm ?? 0);
       foot?.sync(snapshot);
       snapshot.players.forEach((player) => {
         if (!models.has(player.id)) models.set(player.id, addModel(player.id));

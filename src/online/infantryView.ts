@@ -44,16 +44,10 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
   const reticle = host.querySelector<HTMLElement>('.infantry-aim')!;
   const confirmation = host.querySelector<HTMLElement>('.infantry-confirm')!;
   let confirmTime = 0;
-  let carrying: PlayerId | undefined, dropped: PlayerId | undefined, lastAlarm = 0;
+  let carrying: PlayerId | undefined, dropped: PlayerId | undefined;
   let buildings: OnlineSnapshot['buildings'] = [];
   function sync(snapshot: OnlineSnapshot) {
     buildings = snapshot.buildings;
-    const alarm = snapshot.phase === 'playing' ? snapshot.alarm ?? 0 : 0;
-    // Pace the siren by simulation time, never by frame count or wall clock.
-    if (alarm > 0 && (alarm > lastAlarm || lastAlarm - alarm >= 2.4)) {
-      audio.alarm();
-      lastAlarm = alarm;
-    } else if (!alarm) lastAlarm = 0;
     if (snapshot.carrying !== carrying) {
       dropped = carrying;
       carrying = snapshot.carrying;
@@ -193,7 +187,7 @@ export function createInfantryView(scene: THREE.Scene, host: HTMLElement, local:
     renderer.autoClear = true;
   }
   return {
-    unlock: audio.unlock, event, pose, render, sync,
+    unlock: audio.unlock, alarm: audio.alarm, event, pose, render, sync,
     fallen(player: OnlinePlayer, dt: number) {
       const unit = units.get(player.id)!;
       if (player.id === carrying) {

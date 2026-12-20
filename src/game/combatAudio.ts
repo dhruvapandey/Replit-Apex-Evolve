@@ -2,6 +2,7 @@ import {
   isPlatformAudioMuted,
   subscribeToPlatformMute,
 } from '../platformAudio';
+import { createCityAlarm } from './cityAlarm';
 
 export type CombatSound =
   | 'player-cannon'
@@ -339,5 +340,5 @@ export function createCombatAudio() {
     sampleRequests.clear();
   };
 
-  return { close, play, toggleMuted, unlock, drive };
+  return { close, play, toggleMuted, unlock, drive, alarm: createCityAlarm(() => master) };
 }

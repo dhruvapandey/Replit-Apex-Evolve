@@ -1,4 +1,5 @@
 import { isPlatformAudioMuted, subscribeToPlatformMute } from '../platformAudio';
+import { createCityAlarm } from '../game/cityAlarm';
 import type { OnlineEvent } from './protocol';
 
 /** Dry transients, mechanical clicks and short city reflections. All layers
@@ -92,22 +93,7 @@ export function createInfantryAudio() {
   }
   return {
     unlock, event,
-    alarm() {
-      if (!output || isPlatformAudioMuted()) return;
-      const { context, bus } = output;
-      const start = context.currentTime;
-      const siren = context.createOscillator(), gain = context.createGain();
-      siren.type = 'triangle';
-      siren.frequency.setValueAtTime(395, start);
-      siren.frequency.exponentialRampToValueAtTime(1015, start + 0.54);
-      siren.frequency.exponentialRampToValueAtTime(360, start + 1.45);
-      gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.085, start + 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.45);
-      siren.connect(gain).connect(bus);
-      siren.start(start);
-      siren.stop(start + 1.46);
-    },
+    alarm: createCityAlarm(() => output?.bus),
     drawKnife() {
       layer(950, 0.13, 0.39, 0, 0.19);
       layer(3600, 0.25, 0.23, 0.048, 0.21, 2.7);

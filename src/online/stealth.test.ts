@@ -67,6 +67,29 @@ it.each([true, false])('alerts once on a visible casualty and resets per deploym
   expect(state.alarm).toBe(ALARM_SECONDS);
 });
 
+it('counts down exactly ten seconds without extending or queuing reports from the same alert', () => {
+  const { state, director, guard, fallen } = scene();
+  const report = (id: 'p4' | 'p5' | 'p6', z: number) => {
+    const casualty = { ...fallen, id, z };
+    expect(canSpot(guard, casualty, state)).toBe(true);
+    state.players.push(casualty);
+  };
+  director.update(state, dt);
+  expect(state.alarm).toBe(10);
+  for (let tick = 1; tick <= 10 * ONLINE_TICK_RATE; tick++) {
+    if (tick === 6 * ONLINE_TICK_RATE) report('p4', 11);
+    if (tick === 10 * ONLINE_TICK_RATE) report('p5', 12);
+    director.update(state, dt);
+    if (tick === 10 * ONLINE_TICK_RATE - 1) expect(state.alarm).toBeCloseTo(dt);
+    if (tick % ONLINE_TICK_RATE === 0) expect(state.alarm).toBe(10 - tick / ONLINE_TICK_RATE);
+  }
+  director.update(state, dt);
+  expect(state.alarm).toBe(0);
+  report('p6', 13);
+  director.update(state, dt);
+  expect(state.alarm).toBe(10);
+});
+
 it('uses a fixed shot cue in earshot only, never a live tracking feed', () => {
   const { state, guard, director } = scene();
   const shot = { id: 1, kind: 'shot', weapon: 'rifle', owner: 'p1', x: -80, y: 1, z: 0 } as const;

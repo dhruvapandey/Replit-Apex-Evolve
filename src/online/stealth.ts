@@ -6,7 +6,7 @@ import { eyeHeight } from './infantry';
 import type { OnlinePlayer, OnlineSnapshot, PlayerId } from './protocol';
 import { carHit, carsBlockSight } from './trafficPhysics';
 
-export const ALARM_SECONDS = 25;
+export const ALARM_SECONDS = 10;
 
 /** A marksman sees farther but has a narrower field of view than a sentry. */
 export function sightCone(self: OnlinePlayer, state: OnlineSnapshot) {
@@ -126,7 +126,11 @@ export function createStealthDirector() {
           }
         }
       }
-      state.alarm = Math.max(0, (state.alarm ?? 0) - dt);
+      const wasAlerted = !!state.alarm;
+      const remaining = Math.max(0, (state.alarm ?? 0) - dt);
+      // Snap away fractional tick drift so both the HUD and the pursuit stop on time.
+      const seconds = Math.round(remaining);
+      state.alarm = Math.abs(remaining - seconds) < 1e-8 ? seconds : remaining;
       for (const p of players) {
         if (p.id === 'p1') continue;
         const trail = trails.get(p.id) ?? [];
@@ -150,7 +154,8 @@ export function createStealthDirector() {
         if (state.phase === 'playing' && !reported.has(p.id) && p.id !== state.carrying
           && players.some(ally => ally.id !== 'p1' && ally.lives && canSpot(ally, p, state))) {
           reported.add(p.id);
-          state.alarm = ALARM_SECONDS;
+          // Reports during a lockdown count as seen, but never prolong or queue another alarm.
+          if (!wasAlerted) state.alarm = ALARM_SECONDS;
         }
       }
     },
