@@ -1,12 +1,11 @@
-import { DELHI_HIDEOUTS, hideoutPoint, type DelhiHideout } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, HIDEOUT_ROOF, hideoutBounds, hideoutPoint, type DelhiHideout } from '../game/delhiHideouts';
 import type { Batch, Point } from './delhiGeometry';
 
 // Keep roadside trees, awnings and poles out of walkable shop courts.
 export function overlapsHideout(x: number, z: number, rx = .65, rz = rx) {
   return DELHI_HIDEOUTS.some(h => {
-    const alongX = h.facing === 'north' || h.facing === 'south';
-    return Math.abs(x - h.x) < (alongX ? h.width : h.depth) / 2 + rx
-      && Math.abs(z - h.z) < (alongX ? h.depth : h.width) / 2 + rz;
+    const { minX, maxX, minZ, maxZ } = hideoutBounds(h);
+    return x > minX - rx && x < maxX + rx && z > minZ - rz && z < maxZ + rz;
   });
 }
 
@@ -23,8 +22,10 @@ function facade(h: DelhiHideout, side: number, forward: number, rightWall = fals
 type Face = ReturnType<typeof facade>;
 const enamel = 0x13645f, teal = 0x54e6d0, cream = 0xffedbc, umber = 0x43342d;
 
-// A pair of painted gateposts; no lintel, ceiling or closed door in the gap.
+// Each open entrance is framed in teal, up to the roof fascia.
 function doorway(b: Batch, at: Face) {
+  b.quad(at(-1.49,3.08,.05),at(1.49,3.08,.05),at(1.49,3.32,.05),at(-1.49,3.32,.05),enamel);
+  b.quad(at(-1.27,3.08,.052),at(1.27,3.08,.052),at(1.27,3.15,.052),at(-1.27,3.15,.052),teal);
   for (const sign of [-1, 1]) {
     const pt = (u: number, y: number, q = .015) => at(sign * 1.345 + u, y, q);
     b.quad(pt(-.144,.18), pt(.144,.18), pt(.144,3.08), pt(-.144,3.08), enamel);
@@ -47,6 +48,28 @@ function doorway(b: Batch, at: Face) {
     const a = Math.min(0,s*.63), c = Math.max(0,s*.63);
     const tip = (x: number, offset: number) => at(x,.194,q + Math.abs(x)*.26 + offset);
     b.quad(tip(a,0),tip(c,0),tip(c,-.085),tip(a,-.085),teal);
+  }
+}
+
+// A sheet-metal canopy with dark fascia and inset strip lights. Keep these
+// faces in the site's existing batch so the whole roof vanishes on breach.
+function canopy(trim: Batch, h: DelhiHideout, w: number, d: number) {
+  const { bottom, top } = HIDEOUT_ROOF;
+  const steel = [0x577474, 0x666c68, 0x54726a][h.id % 3];
+  trim.box(h.x,(top+bottom)/2,h.z,w,top-bottom,d,0x293537);
+  trim.floor(h.x,top+.003,h.z,w,d,steel);
+  // Negative widths give downward-facing ceiling panels.
+  trim.floor(h.x,bottom-.003,h.z,-(w-.54),d-.54,0xe1d8c3);
+  const sideways = h.facing === 'east' || h.facing === 'west';
+  const strip = (side:number, y:number, width:number, length:number, color:number, down=false) => {
+    const { x, z } = hideoutPoint(h, side, 0);
+    trim.floor(x, y, z, (down ? -1 : 1)*(sideways ? length : width), sideways ? width : length, color);
+  };
+  for (let s=-3.5;s<=3.5;s+=.5) strip(s,top+.01,.036,h.depth,0x384d4c);
+  for (const s of [-2, 0, 2]) strip(s,bottom-.01,.09,h.depth-.5,0x55493e,true);
+  for (const s of [-1,1]) {
+    strip(s,bottom-.012,.32,2.2,0x665f52,true);
+    strip(s,bottom-.018,.22,2,0xfff7d1,true);
   }
 }
 
@@ -85,8 +108,8 @@ function shop(signs: Batch, trim: Batch, at: Face, width: number, index: number)
 
 export function hideoutArt(stone: Batch, signs: Batch, trim: Batch, sites = DELHI_HIDEOUTS) {
   for (const h of sites) {
-    const alongX = h.facing === 'north' || h.facing === 'south';
-    const w = alongX ? h.width : h.depth, d = alongX ? h.depth : h.width;
+    const bounds = hideoutBounds(h);
+    const w = bounds.maxX-bounds.minX, d = bounds.maxZ-bounds.minZ;
     // The dark stone plinth clears kerbs where a court spans the pavement.
     trim.box(h.x,.09,h.z,w,.18,d,0x5d564e);
     stone.floor(h.x,.184,h.z,w-.58,d-.58,0x968e81,[0,0,w/6,d/6]);
@@ -100,6 +123,7 @@ export function hideoutArt(stone: Batch, signs: Batch, trim: Batch, sites = DELH
       trim.box(x,top-.14,z,width+.045,.08,depth+.045,umber);
       trim.box(x,top-.05,z,width+.09,.1,depth+.09,0xe1c096);
     }
+    canopy(trim,h,w,d);
     doorway(trim,facade(h,1.4,h.depth/2));
     if (h.exit) {
       doorway(trim,facade(h,h.width/2,-1.5,true));

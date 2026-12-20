@@ -109,13 +109,16 @@ function exposureCost(a: XzPoint, b: XzPoint, length: number, danger: readonly D
   return cost;
 }
 
-// Share a single visibility graph across HUD and AI. Damage, unlike building
-// destruction, doesn't change a route. A rematch restores the original key.
-let cache: { key: string; graph: ReturnType<typeof buildGraph> } | undefined;
+// Keep one visibility graph per movement type. A drone flying over the
+// shelters shouldn't evict the infantry graph every time it changes course.
+const cache = new Map<boolean, { key: string; graph: ReturnType<typeof buildGraph> }>();
 function streetGraph(buildings: readonly OnlineBuilding[], hideouts: boolean) {
-  const key = (hideouts ? 'foot:' : '') + buildings.filter((b) => b.destroyed).map((b) => b.id).join(',');
-  if (cache?.key !== key) cache = { key, graph: buildGraph(buildings, hideouts) };
-  return cache.graph;
+  const key = buildings.filter(b => b.destroyed && (hideouts || b.id >= 0)).map(b => b.id).join(',');
+  const cached = cache.get(hideouts);
+  if (cached?.key === key) return cached.graph;
+  const graph = buildGraph(buildings, hideouts);
+  cache.set(hideouts, { key, graph });
+  return graph;
 }
 
 export function infantryLaneClear(from: XzPoint, to: XzPoint, buildings: readonly OnlineBuilding[]) {

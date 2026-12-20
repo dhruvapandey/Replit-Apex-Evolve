@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { emptyOnlineInput, ONLINE_TICK_RATE, type PlayerId, type SurveillanceDrone } from './protocol';
 import { droneIntersection, OnlineSimulation } from './simulation';
 import { canSquadFlash } from './squadFlash';
+import { DELHI_HIDEOUTS, HIDEOUT_ROOF, intactHideouts } from '../game/delhiHideouts';
 
 const dt = 1 / ONLINE_TICK_RATE;
 function deploy(infantry = true, squad = true) {
@@ -17,11 +18,11 @@ function deploy(infantry = true, squad = true) {
   Object.assign(me, { x: -80, z: 26, yaw: 0 });
   rivals.forEach((rival, i) => Object.assign(rival, { x: 80, z: 20 * i }));
   const drone: SurveillanceDrone = {
-    x: -80, y: 9, z: 6, yaw: 0, life: 30, range: 45, halfAngle: 0.4, hp: 40,
+    id: 0, mode: 'responding', x: -80, y: 9, z: 6, yaw: 0, range: 45, halfAngle: 0.4, hp: 40,
     lock: 2, tracking: true, contact: { x: me.x, z: me.z, time: state.time },
   };
   if (squad) {
-    state.drone = drone;
+    state.drones = [drone];
     state.hunters = ['p2', 'p3', 'p4'];
     state.squadHunter = 'p2';
   }
@@ -40,20 +41,61 @@ it.each([['rifle', 5], ['pistol', 8]] as const)('destroys a drone in exactly %s 
   const before = game.snapshot();
   const pitch = Math.atan2(drone.y - 1.65, me.z - drone.z);
   for (let n = 0; n < count; n++) {
-    expect(state.drone?.hp).toBe(40 - n * (40 / count));
+    expect(state.drones?.[0].hp).toBe(40 - n * (40 / count));
     game.setInput('p1', { ...emptyOnlineInput(state.tick), weapon, pitch, fire: true });
     game.step(dt);
     game.setInput('p1', { ...emptyOnlineInput(state.tick), weapon, pitch });
     game.step(0.3);
   }
-  expect(state.drone).toBeUndefined();
-  expect(state.hunters).toEqual([]);
-  expect(state.squadHunter).toBeUndefined();
-  expect(state.droneCooldown).toBe(60);
+  expect(state.drones).toEqual([]);
+  expect(state.lastDroneDownAt).toBeCloseTo(state.time - 0.3);
   expect(state.events.filter(e => e.kind === 'blast')).toHaveLength(1);
   expect(state.events.filter(e => e.kind === 'impact')).toHaveLength(count - 1);
-  expect(before.drone?.hp).toBe(40);
-  expect(before.drone?.contact).not.toBe(drone.contact);
+  expect(before.drones?.[0].hp).toBe(40);
+  expect(before.drones?.[0].contact).not.toBe(drone.contact);
+});
+
+it('resolves the nearest drone even out of order and preserves surviving searchers and pursuit', () => {
+  const { game, state, drone, me } = deploy();
+  const other = { ...drone, id: 3, z: drone.z - 2.5 };
+  const patrols = [1, 2].map(id => ({ ...drone, id, x: id * 20, mode: 'patrol' as const, tracking: false, lock: 0 }));
+  drone.hp = 8;
+  state.drones = [other, ...patrols, drone];
+  state.huntReport = other.contact;
+  const pitch = Math.atan2(drone.y - 1.65, me.z - drone.z + 1.25);
+  game.setInput('p1', { ...emptyOnlineInput(1), weapon:'rifle', pitch, fire: true });
+  game.step(dt);
+  expect(state.drones.map(d => d.id)).toEqual([3, 1, 2]);
+  expect(other.hp).toBe(40);
+  expect(state.hunters).toEqual(['p2', 'p3', 'p4']);
+  expect(state.huntReport).toEqual(other.contact);
+  game.setInput('p1', { ...emptyOnlineInput(2), weapon:'rifle', pitch });
+  game.step(0.3);
+  game.setInput('p1', { ...emptyOnlineInput(3), weapon:'rifle', pitch, fire: true });
+  game.step(dt);
+  expect(other.hp).toBe(32);
+  expect(patrols.map(d => d.hp)).toEqual([40, 40]);
+});
+
+it('blocks upward shots at an intact roof until a rocket demolishes the shelter', () => {
+  const { game, state, drone, me } = deploy();
+  const site = DELHI_HIDEOUTS[0];
+  Object.assign(me, site.pocket);
+  Object.assign(drone, site.pocket);
+  const attack = { ...emptyOnlineInput(1), weapon: 'rifle' as const, pitch: Math.PI / 2, fire: true };
+  game.setInput('p1', attack);
+  game.step(dt);
+  expect(state.events.find(e => e.kind === 'impact')?.y).toBeCloseTo(HIDEOUT_ROOF.bottom);
+  expect(drone.hp).toBe(40);
+  game.setInput('p1', { ...attack, seq: 2, fire: false });
+  game.step(0.3);
+  game.setInput('p1', { ...attack, seq: 3, weapon: 'bazooka' });
+  game.step(1.4);
+  expect(intactHideouts(state.buildings)).not.toContain(site);
+  expect(drone.hp).toBe(40);
+  game.setInput('p1', { ...attack, seq: 4 });
+  game.step(dt);
+  expect(drone.hp).toBe(32);
 });
 
 it.each(['cannon', 'bazooka', 'mortar'] as const)('intercepts %s in flight without damaging anyone below', weapon => {
@@ -64,10 +106,10 @@ it.each(['cannon', 'bazooka', 'mortar'] as const)('intercepts %s in flight witho
   const pitch = mortar ? Math.PI / 2 : Math.atan2(drone.y - (me.infantry ? 1.65 : 1.12), me.z - drone.z);
   game.setInput('p1', { ...emptyOnlineInput(1), weapon, pitch, fire: true });
   game.step(dt);
-  expect(state.drone?.hp).toBe(40);
+  expect(state.drones?.[0].hp).toBe(40);
   game.setInput('p1', { ...emptyOnlineInput(2), weapon, pitch });
   game.step(1);
-  expect(state.drone).toBeUndefined();
+  expect(state.drones).toEqual([]);
   expect(state.projectiles).toEqual([]);
   expect(state.events.filter(e => e.kind === 'blast')).toHaveLength(1);
   expect(state.events.some(e => e.kind === 'hurt')).toBe(false);
@@ -81,7 +123,7 @@ it('stops at masonry before the drone, even with the reticle precisely on it', (
   game.setInput('p1', { ...emptyOnlineInput(1), weapon: 'rifle', pitch, fire: true });
   game.step(dt);
   expect(state.events.find(e => e.kind === 'impact')!.z).toBeGreaterThan(81);
-  expect(state.drone?.hp).toBe(40);
+  expect(state.drones?.[0].hp).toBe(40);
   expect(droneIntersection({ x: me.x, y: 1.65, z: me.z }, drone, drone)).not.toBeNull();
 });
 
@@ -99,7 +141,7 @@ it('limits the entire squad to one throw during an incident even on simultaneous
   flash('p4');
   game.step(dt);
   expect(rivals[2].flash).toBe(2);
-  delete state.drone;
+  state.hunters = [];
   flash('p5');
   game.step(dt);
   expect(rivals[3].flash).toBe(1);
@@ -111,19 +153,20 @@ it('limits the entire squad to one throw during an incident even on simultaneous
 });
 
 it('counts an incoming flash at alarm start and resets the budget for the rematch', () => {
-  const { game, state, drone, me, flash } = deploy();
-  delete state.drone;
+  const { game, state, me, flash } = deploy();
+  state.hunters = [];
   flash('p2');
   game.step(dt);
   expect(state.alarmFlashUsed).toBeUndefined();
-  state.drone = drone;
   state.alarm = 10;
+  state.searchUntil = state.time + 30;
   game.step(2);
   expect(state.alarmFlashUsed).toBe(true);
   me.lives = 0;
   game.step(dt);
   for (const p of state.players) game.requestRematch(p.id);
-  expect(state.drone).toBeUndefined();
+  expect(state.drones).toBeUndefined();
+  expect(state.searchUntil).toBeUndefined();
   expect(state.alarmFlashUsed).toBeUndefined();
   expect(state.squadFlashCooldown).toBeUndefined();
   expect(canSquadFlash(state)).toBe(true);

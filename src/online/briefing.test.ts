@@ -41,8 +41,8 @@ it.each([true, false])('previews search and lock without changing the deployment
     const paused = camera({ shot, paused: true }, 16/9, 1, state);
     expect(paused.camera.position).toEqual(position);
     if (shot === 'drone' || shot === 'escape') {
-      expect(cut.preview?.drone?.tracking).toBe(shot === 'escape');
-      expect(droneFan(cut.preview!).length).toBeGreaterThan(2);
+      expect(cut.preview?.drones?.[0].tracking).toBe(shot === 'escape');
+      expect(droneFan(cut.preview!, cut.preview!.drones![0]).length).toBeGreaterThan(2);
     } else expect(cut.preview).toBeUndefined();
   }
   expect(state).toEqual(initial);

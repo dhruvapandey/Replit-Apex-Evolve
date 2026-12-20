@@ -34,8 +34,9 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
     case 'drone': return {
       title: 'Watch the sky',
       clip: infantry ? 'drone-infantry' : 'drone-armour',
-      line: 'If they see you, they’ll open fire. If they find ' + (infantry ? 'a body' : 'a wreck')
-        + ', they’ll sound the alarm. That’s when the drone goes up. Stay out of that beam.',
+      line: 'Four drones. One in each sector. Shoot one down, and it stays down. '
+        + (infantry ? 'Their cameras can’t see through hideout roofs. If they find a body' : 'If they spot a wreck')
+        + ', the alarm brings the others in, one by one.',
       hint: 'Surveillance   /   ' + LOCK_SECONDS + ' seconds in the beam to lock on',
     };
     case 'escape': return {

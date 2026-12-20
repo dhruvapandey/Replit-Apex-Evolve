@@ -108,8 +108,9 @@ it('uses a fixed shot cue in earshot only, never a live tracking feed', () => {
 });
 
 function droneLock(state: OnlineSnapshot, x: number, z: number) {
-  state.drone = { x, z, y: 28, yaw: 0, range: 42, halfAngle: 0.7,
-    life: 26, hp: 40, lock: 2, tracking: true, contact: { x, z, time: state.time } };
+  state.huntReport = { x, z, time: state.time };
+  state.drones = [{ id: 0, mode: 'patrol', x, z, y: 28, yaw: 0, range: 42, halfAngle: 0.7,
+    hp: 40, lock: 2, tracking: true, contact: state.huntReport }];
 }
 
 it('keeps guards at home on alarm, pursues only on assignment and gives up when released', () => {
@@ -143,7 +144,7 @@ it.each([true, false])('never steers by hidden movement or radar, even on alarm 
     state.radar = { p1: { x: playerX, z: 0 }, p2: { x: 0, z: 0 }, time: 0 };
     state.alarm = ALARM_SECONDS;
     droneLock(state, -80, 0);
-    state.drone!.tracking = false;
+    state.drones![0].tracking = false;
     if (assigned) state.hunters = [guard.id];
     const think = createDelhiBot(guard.id, undefined, director);
     const before = think(state);
@@ -233,19 +234,20 @@ it('splits drone responders onto different approaches to the same contact after 
   expect(Math.abs(left.moveZ - right.moveZ)).toBeGreaterThan(0.01);
 });
 
-it('checks a learned ambush by flash before entry only with a recent cue', () => {
+it.each([true, false])('checks a learned ambush only with a cue and a clear throw (doorway %s)', doorway => {
   const { state, guard, player, fallen } = scene();
   const court = DELHI_HIDEOUTS[0];
-  Object.assign(guard, hideoutPoint(court, -1.4, 16), { yaw: Math.PI });
+  Object.assign(guard, hideoutPoint(court, doorway ? 1.4 : -1.4, 16), { yaw: Math.PI });
   Object.assign(player, court.pocket);
   fallen.lives = 55;
   expect(canSpot(guard, player, state)).toBe(false);
   const watch = casualtyWatch(0.5, [{ ...court.entry, radius: 12, weight: 5 }]);
-  const fix = { ...court.pocket, time: 0 };
+  const fix = { ...(doorway ? court.peek : court.pocket), time: 0 };
   expect(watch(guard, state, emptyOnlineInput(), undefined, false, dt)).toBe(false);
   watch(guard, state, emptyOnlineInput(), fix, false, dt);
   state.time += 0.5;
   const action = emptyOnlineInput();
   watch(guard, state, action, fix, false, dt);
-  expect(action).toMatchObject({ flash: true, aimDistance: 16 });
+  expect(action.flash).toBe(doorway);
+  if (doorway) expect(action.aimDistance).toBeCloseTo(16);
 });

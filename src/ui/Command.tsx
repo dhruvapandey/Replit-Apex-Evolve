@@ -52,12 +52,12 @@ const infantryTouchControls = [
 type Mode = 'solo' | 'squad' | 'online';
 const tankBrief = {
   solo: 'Five hits decide the duel. Face a different specialist each round. Win to evolve the rivals, lose for an easier retry.',
-  squad: 'Eight tanks, one hit each. Wrecks can alert patrols. Dodge the drone or shoot it down. Each win adds a rival and upgrades your tank.',
+  squad: 'Eight tanks, one hit each. Four drones patrol the city. Shoot them down before a wreck draws them in. Each win adds a rival and upgrades your tank.',
   online: 'Invite a friend to a private Delhi duel. You each have five lives. Radar updates every four seconds.',
 };
 const infantryBrief = {
   solo: 'Face a new specialist each round. Read their vision cone, break cover with a rocket and win to upgrade your kit.',
-  squad: 'Eight rivals. Hide bodies before patrols call in a drone. Dodge its beam or shoot it down. Each win adds a rival and upgrades your kit.',
+  squad: 'Eight rivals. Four patrol drones. Hide bodies, duck under roofs, or shoot the drones down. Each win adds a rival and upgrades your kit.',
   online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47, a P9 and a knife. Radar scans every four seconds.',
 };
 type Props = {
@@ -147,7 +147,7 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
           <CityMap expanded previewInfantry={infantry} previewSquad={mode === 'squad'} previewDuel={mode === 'solo'}/>
           <p>{mode !== 'online' ? 'Starting positions are randomized. Cones show enemy sight. ' : 'Three bridges connect the riverbanks. '}
             {infantry && mode !== 'online' && <span className="city-cover">Teal brackets mark hideouts. The open side faces the entrance. </span>}
-            {mode === 'squad' && 'Leave the drone beam within two seconds. White rings mark hunters. '}
+            {mode === 'squad' && 'Four drones patrol separate sectors. Break the beam in two seconds. Alarms draw survivors in waves. White rings mark hunters. '}
             {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
         </> : panel === 'controls' ? <div className="key-list">
           {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>{hint}</div>)}

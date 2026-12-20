@@ -1,11 +1,15 @@
 import type { OnlineInput, OnlinePlayer, OnlineSnapshot, Point3 } from './protocol';
 
+export function isSquadAlert(state: OnlineSnapshot) {
+  return !!state.alarm || (state.searchUntil ?? 0) > state.time || !!state.hunters?.length;
+}
+
 /** Bots plan with the same budget the simulation enforces at launch time. */
 export function canSquadFlash(state: OnlineSnapshot) {
   if (!state.operation || !state.squad) return true;
   const player = state.players[0];
   return !player.blind && !player.flashImmunity && !state.squadFlashCooldown
-    && !((state.alarm || state.drone) && state.alarmFlashUsed)
+    && !(isSquadAlert(state) && state.alarmFlashUsed)
     && !state.projectiles.some(p => p.kind === 'flash' && p.owner !== 'p1');
 }
 
@@ -13,7 +17,7 @@ export function reserveSquadFlash(state: OnlineSnapshot) {
   if (!state.operation || !state.squad) return true;
   if (!canSquadFlash(state)) return false;
   state.squadFlashCooldown = 10;
-  if (state.alarm || state.drone) state.alarmFlashUsed = true;
+  if (isSquadAlert(state)) state.alarmFlashUsed = true;
   return true;
 }
 

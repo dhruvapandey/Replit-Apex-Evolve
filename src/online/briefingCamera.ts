@@ -1,7 +1,7 @@
 import { PerspectiveCamera } from 'three';
 import type { BriefingFrame, BriefingShot } from './briefing';
 import type { OnlineSnapshot } from './protocol';
-import { droneModel, LOCK_SECONDS, SEARCH_SECONDS } from './surveillance';
+import { droneModel, LOCK_SECONDS } from './surveillance';
 
 // A separate camera keeps the player's spawn orientation and weapon untouched.
 export function createBriefingCamera() {
@@ -43,8 +43,8 @@ export function createBriefingCamera() {
         // The actual beam renderer clips to city geometry. Never send its
         // demonstration drone back to the simulation, audio, or player GPS.
         preview = { ...state, phase: 'playing', time: elapsed,
-          drone: { x: -80, y: 9, z, yaw: Math.PI, range, halfAngle,
-            life: SEARCH_SECONDS, hp: 40, tracking, lock: tracking ? LOCK_SECONDS : 0 } };
+          drones: [{ id: 0, mode: 'patrol', x: -80, y: 9, z, yaw: Math.PI, range, halfAngle,
+            hp: 40, tracking, lock: tracking ? LOCK_SECONDS : 0 }] };
         if (tracking) {
           camera.position.set(-100 + 12 * t, 34 - 8 * t, 9);
           camera.lookAt(aspect < 1 ? -80 : -91, 2, -23);

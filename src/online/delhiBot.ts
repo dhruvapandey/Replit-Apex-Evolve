@@ -161,7 +161,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
 
     const hideouts = hasHideouts(state);
     const responders = evolve ? state.hunters?.slice(0, 3) : undefined;
-    const report = responders?.includes(id) ? state.drone?.contact : undefined;
+    const report = responders?.includes(id) ? state.huntReport : undefined;
     const guard = !!state.squad && !!stats && (evolve ? !report :
       (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id);
     if (operation && guard !== onPatrol) {

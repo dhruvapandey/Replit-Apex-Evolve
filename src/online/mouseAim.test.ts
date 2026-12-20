@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Ray, Raycaster, Vector2, Vector3 } from 'three';
 import { CHASE_DISTANCE, CHASE_FOV, CHASE_PIVOT, CHASE_RETICLE_Y, CLASSIC_FOV, chaseAngles, chasePointer, edgePan, mouseLook, shoulderAim } from './mouseAim';
 import { droneIntersection } from './simulation';
+import { DELHI_HIDEOUTS, HIDEOUT_ROOF } from '../game/delhiHideouts';
 
 function chaseView(x: number, z: number) {
   const camera = new PerspectiveCamera(CHASE_FOV, 16/9, 0.08, 1000);
@@ -19,10 +20,24 @@ describe('duel mouse response', () => {
     const drone = new Vector3(-80, 9, 13);
     const camera = infantry ? new Vector3(-79.32, 2, 29) : chaseView(-80, 26).position;
     const ray = new Ray(camera, drone.clone().sub(camera).normalize());
-    const { yaw, pitch } = infantry ? shoulderAim(ray, eye, [], [], 'p1', true, drone)
-      : chasePointer(ray, player, [], [], drone);
+    const drones = [ray.at(32, new Vector3()), drone];
+    const { yaw, pitch } = infantry ? shoulderAim(ray, eye, [], [], 'p1', true, drones)
+      : chasePointer(ray, player, [], [], drones);
     const end = new Vector3(-Math.sin(yaw), Math.tan(pitch), -Math.cos(yaw)).multiplyScalar(30).add(eye);
     expect(droneIntersection(eye, end, drone)).not.toBeNull();
+  });
+
+  it('converges on a roof instead of a drone flying above the shelter', () => {
+    const site = DELHI_HIDEOUTS[0];
+    const eye = new Vector3(site.peek.x, 1.65, site.peek.z);
+    const camera = eye.clone().add(new Vector3(0.68, 0.4, 0.5));
+    const ray = new Ray(camera, new Vector3(0, 1, -1).normalize());
+    const drone = ray.at(10, new Vector3());
+    const { yaw, pitch } = shoulderAim(ray, eye, [], [], 'p1', true, [drone]);
+    const target = ray.at((HIDEOUT_ROOF.bottom - camera.y) / ray.direction.y, new Vector3());
+    const reach = (HIDEOUT_ROOF.bottom - eye.y) / Math.tan(pitch);
+    expect(eye.x - Math.sin(yaw) * reach).toBeCloseTo(target.x);
+    expect(eye.z - Math.cos(yaw) * reach).toBeCloseTo(target.z);
   });
 
   it('matches classic cockpit sensitivity and field of view', () => {

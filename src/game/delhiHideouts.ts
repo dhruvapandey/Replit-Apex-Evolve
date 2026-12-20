@@ -1,4 +1,6 @@
-import type { XzPoint } from './physics';
+import { segmentObstacleIntersection, type ArenaObstacle, type XzPoint } from './physics';
+
+export const HIDEOUT_ROOF = { bottom: 3.2, top: 3.42 } as const;
 
 export function hasHideouts(state: {arenaId: string; infantry?: boolean; squad?: boolean; duelRole?: string}) {
   return state.arenaId === 'delhi' && !!state.infantry && !!(state.squad || state.duelRole);
@@ -16,6 +18,18 @@ export type DelhiHideout = Placement & {
   pocket: XzPoint; peek: XzPoint; entry: XzPoint; exit?: XzPoint;
   walls: HideoutWall[];
 };
+
+/** The full roof plan, including the open threshold and any side entrance. */
+export function hideoutBounds(h: DelhiHideout): ArenaObstacle {
+  return paddedBounds(h, 0);
+}
+
+function paddedBounds(h: DelhiHideout, padding: number): ArenaObstacle {
+  const sideways = h.facing === 'east' || h.facing === 'west';
+  const halfX = (sideways ? h.depth : h.width) / 2 + padding;
+  const halfZ = (sideways ? h.width : h.depth) / 2 + padding;
+  return { minX: h.x - halfX, maxX: h.x + halfX, minZ: h.z - halfZ, maxZ: h.z + halfZ };
+}
 
 // Local +forward looks out onto the street; +side is the shooter's right.
 export function hideoutPoint(h: Placement, side: number, forward: number): XzPoint {
@@ -45,10 +59,10 @@ function build([x, z, facing, kind]: Site, id: number): DelhiHideout {
   const placement = { x, z, facing };
   const point = (side: number, forward: number) => hideoutPoint(placement, side, forward);
   const walls: HideoutWall[] = [];
-  // Negative IDs keep permanent street masonry separate from destructible buildings.
+  // Negative IDs keep shelter panels separate from city buildings.
   function wall(left: number, back: number, right: number, front: number) {
     const a = point(left, back), b = point(right, front);
-    walls.push({ id: -(id * 8 + walls.length + 1), height: 3.2,
+    walls.push({ id: -(id * 8 + walls.length + 1), height: HIDEOUT_ROOF.bottom,
       minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
       minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) });
   }
@@ -68,6 +82,28 @@ export const DELHI_HIDEOUTS = [
 ].map(build);
 
 export function intactHideouts(buildings: readonly {id: number; destroyed: boolean}[]) {
+  if (!buildings.some(b => b.id < 0 && b.destroyed)) return DELHI_HIDEOUTS;
   const lost = new Set(buildings.filter(b => b.id < 0 && b.destroyed).map(b => Math.floor((-b.id - 1) / 8)));
-  return lost.size ? DELHI_HIDEOUTS.filter(site => !lost.has(site.id)) : DELHI_HIDEOUTS;
+  return DELHI_HIDEOUTS.filter(site => !lost.has(site.id));
+}
+
+/** Intersect the ceiling slab, not a solid column: players can still move and
+ * fire through doors. Reuse the first panel ID so a rocket removes the whole site. */
+export function hideoutRoofHit(
+  from: XzPoint & { y: number }, to: XzPoint & { y: number },
+  buildings: readonly { id: number; destroyed: boolean }[], padding = 0,
+) {
+  const bottom = HIDEOUT_ROOF.bottom - padding, top = HIDEOUT_ROOF.top + padding;
+  if (Math.max(from.y, to.y) < bottom || Math.min(from.y, to.y) > top) return null;
+  const rise = to.y - from.y;
+  const near = rise ? ((rise > 0 ? bottom : top) - from.y) / rise : 0;
+  const far = rise ? ((rise > 0 ? top : bottom) - from.y) / rise : 1;
+  let hit: { t: number; id: number } | null = null;
+  for (const site of intactHideouts(buildings)) {
+    const span = segmentObstacleIntersection(from, to, paddedBounds(site, padding));
+    if (!span) continue;
+    const t = Math.max(span.near, near);
+    if (t <= Math.min(span.far, far) && (!hit || t < hit.t)) hit = { t, id: site.walls[0].id };
+  }
+  return hit;
 }

@@ -60,12 +60,12 @@ it('the Scout screens a long lane without charging through its own smoke', () =>
   expect(closest).toBeGreaterThan(30);
 });
 
-it('the Gunner flashes a recent hideout fix, not a hidden move since the last scan', () => {
+it('the Gunner flashes a recent doorway fix, not a hidden move since the last scan', () => {
   const { state, player, bot, step } = duel('artillery');
   const court = DELHI_HIDEOUTS[0];
-  Object.assign(bot, hideoutPoint(court, -1.4, 16), { yaw: Math.PI });
+  Object.assign(bot, hideoutPoint(court, 1.4, 16), { yaw: Math.PI });
   Object.assign(player, hideoutPoint(court, -2.9, -1.5));
-  state.radar!.p1 = { ...court.pocket };
+  state.radar!.p1 = { ...court.peek };
   expect(delhiVisible(bot, player, state.buildings, [], true)).toBe(false);
   expect(step()).toMatchObject({ aimDistance: 16, flash: true, fire: false });
 });

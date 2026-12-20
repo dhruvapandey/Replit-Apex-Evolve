@@ -2,10 +2,10 @@ import { useId, type MouseEvent } from 'react';
 import { DELHI_ARENA, DELHI_LIMIT, delhiWalls } from '../game/delhi';
 import { DELHI_HIDEOUTS, hasHideouts, intactHideouts } from '../game/delhiHideouts';
 import { sightFan } from './stealth';
-import { droneFan } from './surveillance';
+import { DRONE_COUNT, droneFan } from './surveillance';
 import type { XzPoint } from '../game/physics';
 import { delhiRoute } from './delhiNavigation';
-import { DELHI_SWEEP_SECONDS, SQUAD_IDS, type OnlineSnapshot, type PlayerId } from './protocol';
+import { DELHI_SWEEP_SECONDS, SQUAD_IDS, type OnlineSnapshot, type PlayerId, type SurveillanceDrone } from './protocol';
 import { INFANTRY_SPAWNS, SQUAD_SPAWNS } from './simulation';
 import { HUNTER_ORDER, specialist } from './squadRoles';
 import './map.css';
@@ -46,11 +46,15 @@ function previewSpawn(id: PlayerId, infantry: boolean) {
   return { id, x, z, yaw: 0 };
 }
 
+function beamColor(drone: SurveillanceDrone) {
+  return drone.tracking ? '#ff5340' : drone.lock ? '#ff9932' : '#ffdf44';
+}
+
 // Radar fixes stay put. Move only the callsigns when contacts bunch up, or
 // when a centered label would fall outside the map.
-function labelPositions(points: XzPoint[], self: XzPoint, cover: boolean, waypoint?: XzPoint) {
+function labelPositions(points: XzPoint[], self: XzPoint, cover: boolean, waypoint?: XzPoint, drones: XzPoint[] = []) {
   const labels: XzPoint[] = [];
-  const occupied = [...points, self, ...(cover ? coverDistricts : districts), { x: -164, z: -164 }];
+  const occupied = [...points, ...drones, self, ...(cover ? coverDistricts : districts), { x: -164, z: -164 }];
   if (waypoint) occupied.push(waypoint);
   for (const point of points) {
     const x = Math.max(-146, Math.min(146, point.x));
@@ -79,8 +83,7 @@ export function CityMap({
   const names = cover ? coverDistricts : districts;
   const sites = intactHideouts(snapshot?.buildings ?? []);
   const live = snapshot?.operation;
-  const drone = snapshot?.drone;
-  const beam = drone?.tracking ? '#ff5340' : drone?.lock ? '#ff9932' : '#ffdf44';
+  const drones = snapshot?.drones;
   const randomizedPreview = !snapshot && (previewSquad || previewDuel);
   const hunterId = snapshot ? snapshot.squadHunter : previewSquad ? HUNTER_ORDER[0] : undefined;
   const self = snapshot?.players.find(p => p.id === playerId) ?? previewSpawn('p1', previewInfantry);
@@ -92,7 +95,7 @@ export function CityMap({
   const signal = contacts.sort((a, b) => range(a) - range(b))[0];
   const markers = contacts.map(contact => ({ ...contact, unit: squad ? specialist(contact.id) : undefined }));
   const hunter = markers.find(contact => contact.id === hunterId);
-  const labels = expanded && squad ? labelPositions(markers, self, cover, waypoint) : [];
+  const labels = expanded && squad ? labelPositions(markers, self, cover, waypoint, drones) : [];
   const description = (live ? 'Colored cones show enemy sight. White rings mark hunters.'
     : randomizedPreview ? 'Starting positions change every deployment.' : squad
     ? 'Colored dots mark ' + (snapshot ? 'last radar fixes' : 'starting positions') + ': '
@@ -100,7 +103,8 @@ export function CityMap({
       + (hunter ? ' The white ring marks the active hunter, ' + hunter.unit?.name + '.' : '')
     : snapshot ? 'Red dots mark your rivals’ last known positions.' : 'Red dots mark rival starting positions.')
     + (cover ? ' Teal brackets mark hideouts and open toward the entrance.' : '')
-    + (drone ? ' The quadcopter marks the surveillance camera. Its cone turns red when tracking.' : '');
+    + (drones ? ' Active drones: ' + drones.length + ' of ' + DRONE_COUNT
+      + '. Rings mark responding drones. Red beams indicate tracking.' : '');
   const age = snapshot?.radar ? snapshot.time - snapshot.radar.time : 0;
   const goal = waypoint ?? signal;
   const route = snapshot && goal ? delhiRoute(self, goal, snapshot.buildings, cover) : [];
@@ -138,6 +142,8 @@ export function CityMap({
       {delhiWalls(snapshot?.buildings ?? []).map(b => <rect key={b.id} x={b.minX} y={b.minZ}
         width={b.maxX-b.minX} height={b.maxZ-b.minZ} fill="#545858" stroke="#818682" strokeWidth="1"/>)}
       <rect x="-176" y="-176" width={size} height={size} fill={'url(#'+grid+')'}/>
+      {expanded && drones && <path d="M-176 0H176 M0 -176V176" stroke="#f4d897" opacity=".55"
+        strokeWidth="1.2" strokeDasharray="3 5"/>}
       {cover && <g className="city-cover" fill="none" stroke="currentColor">
         {expanded && <path d={coverFootprints(sites)} fill="currentColor" opacity=".62" strokeWidth=".45"/>}
         {sites.map(h => (expanded || range(h) <= 80) &&
@@ -160,9 +166,10 @@ export function CityMap({
       {route.length>0 && <polyline fill="none" points={route.map(p => p.x+','+p.z).join(' ')}
         stroke={waypoint ? '#7ce4ff' : '#ffd26b'} strokeWidth={expanded ? 2.3 : 4} strokeDasharray="7 4"/>}
       {waypoint && pin && <path transform={'translate('+pin.x+' '+pin.z+')'} d="M0 -8 7 0 0 8 -7 0Z" fill="#7ce4ff" stroke="#0a1721" strokeWidth="2"/>}
-      {snapshot && drone && <polygon className="drone-cone" fill={beam} fillOpacity=".56" stroke={beam}
-        strokeWidth={expanded ? 1.25 : 2.6} strokeLinejoin="round"
-        points={droneFan(snapshot).map(p => p.x.toFixed(2) + ',' + p.z.toFixed(2)).join(' ')}/>}
+      {snapshot && drones?.map(drone =>
+        <polygon key={drone.id} className="drone-cone" fill={beamColor(drone)} fillOpacity=".56"
+          stroke={beamColor(drone)} strokeWidth={expanded ? 1.25 : 2.6} strokeLinejoin="round"
+          points={droneFan(snapshot, drone, expanded ? 48 : 16).map(p => p.x.toFixed(1) + ',' + p.z.toFixed(1)).join(' ')}/>)}
       {!live && (!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
         r={13 + age*7} stroke={unit?.color ?? '#ff5543'} strokeWidth="3"
         opacity={Math.max(0,1-age/DELHI_SWEEP_SECONDS)} fill="none"/>)}
@@ -177,11 +184,13 @@ export function CityMap({
         <rect x="-28" y="-8" width="56" height="16" rx="2" fill="#0b1014"/>
         <text y="4" textAnchor="middle" fill={markers[i].unit?.color}>{markers[i].unit?.name}</text>
       </g>)}
-      {drone && <g className="map-drone" transform={'translate('+drone.x+' '+drone.z+') scale('+(expanded ? 1 : 1.4)+')'}
-        fill="#121617" stroke={beam} strokeWidth="2">
-        <path d="M-5 -5L5 5M5 -5L-5 5" strokeWidth="4"/>
-        {[-1,1].flatMap(x => [-1,1].map(z => <circle key={x+3*z} cx={5*x} cy={5*z} r="3.5"/>))}
-      </g>}
+      {drones?.map(drone =>
+        <g key={drone.id} className="map-drone" transform={'translate('+drone.x+' '+drone.z+') scale('+(expanded ? .85 : 1.3)+')'}
+          fill="#121617" stroke={beamColor(drone)} strokeWidth="2">
+          {drone.mode === 'responding' && <circle className="drone-responder" r="13" fill="none" strokeDasharray="6 4"/>}
+          <path d="M-5 -5L5 5M5 -5L-5 5" strokeWidth="4"/>
+          {[-1,1].flatMap(x => [-1,1].map(z => <circle key={x+3*z} cx={5*x} cy={5*z} r="3.5"/>))}
+        </g>)}
       {!randomizedPreview && <g transform={'translate('+self.x+' '+self.z+') rotate('+(-self.yaw*180/Math.PI)+')'}>
         {!(live && squad) && <path d="M0 0 -25 -52 Q0 -62 25 -52Z" fill="#ffe187" opacity=".27"/>}
         <path d="M0 -15 11 11 0 6 -11 11Z" stroke="#191a17" fill="#ffbf32" strokeWidth="2"
@@ -190,7 +199,8 @@ export function CityMap({
     </svg>
     <b>N</b>
     {snapshot && !expanded && <div className="radar-label"><span>{!touch && <>M &nbsp; </>}MAP</span>
-      {live ? <span>{drone ? 'UAV ' + Math.ceil(drone.life - 1e-7) + 's' : snapshot.droneCooldown ? 'OFF ' + Math.ceil(snapshot.droneCooldown) + 's' : 'LIVE SIGHT'}</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
+      {drones ? <span className={drones.length ? 'fleet-count' : 'fleet-count clear'}>UAV {drones.length}/{DRONE_COUNT}</span>
+        : live ? <span>LIVE SIGHT</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
     </div>}
   </div>;
 }

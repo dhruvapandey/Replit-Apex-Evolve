@@ -1,15 +1,13 @@
 import * as THREE from 'three';
 import { ArmorBatch } from './armorGeometry';
-import type { OnlineEvent, OnlineSnapshot } from './protocol';
-import { droneFan } from './surveillance';
+import type { OnlineEvent, OnlineSnapshot, SurveillanceDrone } from './protocol';
+import { DRONE_COUNT, droneFan, LOCK_SECONDS } from './surveillance';
 
 const SEARCH = 0xffd541, LOCKED = 0xff4021;
 
 // The tips sweep a 1.15 m radius matching the collision hull. Batch the
 // stationary fittings into the fuselage and reuse one propeller geometry.
-function quadcopter() {
-  const body = new THREE.Group();
-  body.name = 'Surveillance quadcopter';
+function quadcopterFactory() {
   const frame = new ArmorBatch(), leds = new ArmorBatch(), prop = new ArmorBatch();
   const dark = 0x192126, metal = 0x667179, silver = 0xc5c8bd, stripe = 0xf2ac21;
   frame.box(dark, [0, 0, 0], [.58, .26, .91], undefined, .06);
@@ -31,7 +29,7 @@ function quadcopter() {
   const blur = new THREE.RingGeometry(.054, .34, 24).rotateX(-Math.PI / 2);
   const blurMaterial = new THREE.MeshBasicMaterial({ color: dark, side: THREE.DoubleSide,
     transparent: true, opacity: .19, depthWrite: false });
-  const blades: THREE.Mesh[] = [];
+  const hubs: THREE.Vector3[] = [];
   prop.box(dark, [0, 0, 0], [.68, .014, .06]);
   const sides = [-1, 1];
   for (const s of sides) prop.box(stripe, [s * .307, 0, 0], [.044, .017, .061]);
@@ -49,19 +47,28 @@ function quadcopter() {
       frame.drum(stripe, [x, .185, z], .105, .042, 'y', 10);
       frame.drum(silver, [x, .248, z], .041, .082, 'y', 10);
       leds.drum(0xffffff, [x, .022, z], .107, .046, 'y', 10);
-      const motor = new THREE.Mesh(blade, paint);
-      motor.position.set(x, .249, z);
-      blades.push(motor);
-      const halo = new THREE.Mesh(blur, blurMaterial);
-      halo.position.copy(motor.position);
-      body.add(motor, halo);
+      hubs.push(new THREE.Vector3(x, .249, z));
     }
   }
-  const hull = new THREE.Mesh(frame.finish(), paint);
-  hull.castShadow = true;
-  const lights = new THREE.Mesh(leds.finish(), new THREE.MeshBasicMaterial({ color: SEARCH, toneMapped: false }));
-  body.add(hull, lights);
-  return { body, lights, blades };
+  // Share geometry and paint across the fleet, but each gimbal needs its own lock color.
+  const shell = frame.finish(), lamps = leds.finish();
+  return () => {
+    const body = new THREE.Group();
+    body.name = 'Surveillance quadcopter';
+    const blades = hubs.map(hub => {
+      const motor = new THREE.Mesh(blade, paint);
+      const halo = new THREE.Mesh(blur, blurMaterial);
+      motor.position.copy(hub);
+      halo.position.copy(hub);
+      body.add(motor, halo);
+      return motor;
+    });
+    const hull = new THREE.Mesh(shell, paint);
+    hull.castShadow = true;
+    const lights = new THREE.Mesh(lamps, new THREE.MeshBasicMaterial({ color: SEARCH, toneMapped: false }));
+    body.add(hull, lights);
+    return { body, lights, blades };
+  };
 }
 
 // Share the clipped camera footprint with the map and detection logic. One
@@ -96,17 +103,19 @@ function searchlight() {
     transparent: true, opacity: .88, color: SEARCH, toneMapped: false, depthWrite: false,
   }));
   beam.name = 'Camera sweep';
-  beam.frustumCulled = outline.frustumCulled = false;
+  const bounds = new THREE.Sphere();
+  geo.boundingSphere = line.boundingSphere = bounds;
   beam.renderOrder = 4;
   outline.renderOrder = 5;
   beam.add(outline);
   return {
     beam,
-    sync(state: OnlineSnapshot, color: THREE.Color) {
-      const drone = state.drone!;
-      const fan = droneFan(state, steps);
+    sync(state: OnlineSnapshot, drone: SurveillanceDrone, color: THREE.Color) {
+      const fan = droneFan(state, drone, steps);
       beam.visible = fan.length === border;
       if (!beam.visible) return;
+      bounds.center.set(drone.x, 0, drone.z);
+      bounds.radius = Math.max(drone.y, drone.range) + 1;
       for (let i = 0; i < fan.length; i++) {
         const p = fan[i];
         positions.setXYZ(i, p.x, .045, p.z);
@@ -123,64 +132,70 @@ function searchlight() {
 
 export function createDroneView(scene: THREE.Scene, emit: (event: OnlineEvent) => void,
   rotor: (distance?: number, pan?: number, tracking?: boolean) => void) {
-  const { body, lights, blades } = quadcopter();
-  const { beam, sync } = searchlight();
-  body.visible = beam.visible = false;
-  scene.add(body, beam);
+  const quadcopter = quadcopterFactory();
+  // A lost sector leaves an empty slot. Never shift the surviving models down
+  // an index: a falling hull and the next responder may be visible together.
+  const fleet = Array.from({ length: DRONE_COUNT }, () => {
+    const craft = quadcopter(), light = searchlight();
+    craft.body.visible = light.beam.visible = false;
+    scene.add(craft.body, light.beam);
+    return { ...craft, ...light, fall: 0 };
+  });
   const amber = new THREE.Color(SEARCH), red = new THREE.Color(LOCKED);
   let last: OnlineSnapshot | undefined;
-  let fall = 0;
+  let wasPreview = false;
   return {
     silence: () => rotor(),
     update(state: OnlineSnapshot, dt: number, yaw: number, silent = false) {
-      const drone = state.drone;
-      if (state.phase !== 'playing') {
-        last = undefined;
-        body.visible = beam.visible = false;
-        fall = 0;
-        rotor();
-        return;
-      }
-      if (drone) {
-        body.visible = lights.visible = true;
-        fall = 0;
-        if (last !== state) {
-          lights.material.color.copy(amber).lerp(red, drone.tracking ? 1 : .7 * drone.lock / 2);
-          sync(state, lights.material.color);
-        }
-        const bob = Math.sin(state.time * 5.5);
-        body.position.set(drone.x, drone.y + .035 * bob, drone.z);
-        body.rotation.set(-.043 + .018 * bob, drone.yaw, .037 * Math.cos(state.time * 3.4), 'YXZ');
-        if (dt > 0 && !silent) {
-          const me = state.players[0];
-          const dx = drone.x - me.x, dz = drone.z - me.z;
-          const distance = Math.hypot(dx, drone.y - me.y, dz);
-          rotor(distance, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, distance), drone.tracking);
-        } else rotor();
-      } else {
-        beam.visible = lights.visible = false;
-        if (last?.drone) {
-          rotor();
-          body.visible = !!state.droneCooldown;
-        }
-        if (body.visible) {
-          // A destroyed drone tumbles. A completed patrol simply departs.
-          fall += dt;
-          body.position.y -= 16 * fall * dt;
-          body.rotation.x += 6 * dt;
-          body.rotation.z += 9 * dt;
-          if (body.position.y <= .3) {
+      const drones = state.phase === 'playing' ? state.drones : undefined;
+      const me = state.players[0];
+      let nearest: SurveillanceDrone | undefined;
+      let distance = Infinity;
+      fleet.forEach((slot, id) => {
+        const { body, beam, lights, blades } = slot;
+        const drone = drones?.find(d => d.id === id);
+        if (drone) {
+          body.visible = lights.visible = true;
+          slot.fall = 0;
+          if (last !== state) {
+            lights.material.color.copy(amber).lerp(red, drone.tracking ? 1 : .7 * drone.lock / LOCK_SECONDS);
+            slot.sync(state, drone, lights.material.color);
+          }
+          const bob = Math.sin(state.time * 5.5 + id);
+          body.position.set(drone.x, drone.y + .035 * bob, drone.z);
+          body.rotation.set(-.043 + .018 * bob, drone.yaw, .037 * Math.cos(state.time * 3.4 + id), 'YXZ');
+          if (dt > 0 && !silent) {
+            const gap = Math.hypot(drone.x - me.x, drone.y - me.y, drone.z - me.z);
+            if (gap < distance) { nearest = drone; distance = gap; }
+          }
+        } else {
+          beam.visible = lights.visible = false;
+          // Silent flyovers are previews, not real takedowns.
+          if (silent || wasPreview || !drones || last?.round !== state.round) {
             body.visible = false;
-            emit({ id: -1, kind: 'blast', x: body.position.x, y: .24, z: body.position.z });
+            slot.fall = 0;
+          } else if (body.visible) {
+            slot.fall += dt;
+            body.position.y -= 16 * slot.fall * dt;
+            body.rotation.x += 6 * dt;
+            body.rotation.z += 9 * dt;
+            if (body.position.y <= .3) {
+              body.visible = false;
+              slot.fall = 0;
+              emit({ id: -1, kind: 'blast', x: body.position.x, y: .24, z: body.position.z });
+            }
           }
         }
-      }
-      if (body.visible) {
-        blades.forEach((blade, i) => {
-          blade.rotation.y += (i === 1 || i === 2 ? -1 : 1) * dt * (24 + 1.7 * i) / (1 + 3 * fall);
+        if (body.visible) blades.forEach((blade, i) => {
+          blade.rotation.y += (i === 1 || i === 2 ? -1 : 1) * dt * (24 + 1.7 * i) / (1 + 3 * slot.fall);
         });
-      }
+      });
+      if (nearest) {
+        const dx = nearest.x - me.x, dz = nearest.z - me.z;
+        rotor(distance, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, distance), nearest.tracking);
+      } else rotor();
       last = state;
+      wasPreview = silent;
     },
   };
 }

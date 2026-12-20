@@ -7,3 +7,5 @@
 .city-cover{color:#54e6d0;stroke-linejoin:round;stroke-linecap:square}
 .radar-label{background:#101316db;padding:6px 9px;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
 .radar-label span:first-child{color:var(--gold)}
+.fleet-count{white-space:nowrap}
+.fleet-count.clear{color:#64e3be}

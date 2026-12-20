@@ -323,7 +323,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
-              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'Avoid the drone beam. White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
+              <p>Gold is you. {solo ? 'Cones show enemy sight. ' + (squad ? 'Avoid drone beams. White rings mark hunters.' : '') : 'Red marks the last radar sweep.'}{' '}
                 {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}

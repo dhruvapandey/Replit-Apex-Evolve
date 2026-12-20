@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DELHI_HIDEOUTS, hideoutPoint } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, HIDEOUT_ROOF, hideoutPoint } from '../game/delhiHideouts';
 import { grenadeCanReach, incomingFlashSeconds } from './infantryGrenade';
 import { emptyOnlineInput, SQUAD_IDS } from './protocol';
 import { OnlineSimulation } from './simulation';
@@ -34,9 +34,21 @@ it.each([true, false])('never equips or launches explosive grenades even on lega
   expect(player.lives).toBe(100);
 });
 
-it('lobs a flash over a gully, warns on approach and blinds without dealing damage', () => {
+it('a high lob to a concealed target bursts above the roof without blinding the player', () => {
+  const { game, player, bot } = deploy();
+  expect(grenadeCanReach(bot, player, game.state.buildings)).toBe(false);
+  game.setInput('p2', flash);
+  game.step(2);
+  const burst = game.state.events.find(e => e.kind === 'flash')!;
+  expect(burst.y).toBeGreaterThan(HIDEOUT_ROOF.top);
+  expect(player.blind).toBe(0);
+});
+
+it('throws a flash through an open doorway, warns on approach and blinds without dealing damage', () => {
   const { game, player, bot, friend } = deploy();
-  Object.assign(friend, site.peek);
+  Object.assign(player, site.peek);
+  Object.assign(bot, hideoutPoint(site, 1.4, 16));
+  Object.assign(friend, site.pocket);
   expect(grenadeCanReach(bot, player, game.state.buildings)).toBe(true);
   expect(game.setInput('p2', flash)).toBe(true);
   game.step(0.1);

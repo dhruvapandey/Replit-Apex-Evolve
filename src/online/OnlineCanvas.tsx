@@ -31,7 +31,7 @@ import { createDelhiTraffic } from './delhiTraffic';
 import { createPatrolVisuals } from './delhiPatrols';
 import { createDelhiWorld } from './delhiWorld';
 import { delhiWalls } from '../game/delhi';
-import { hasHideouts } from '../game/delhiHideouts';
+import { hasHideouts, hideoutRoofHit } from '../game/delhiHideouts';
 import type { Preferences } from '../ui/preferences';
 import { createOnlineWorld, disposeOnlineScene } from './renderWorld';
 import { TouchControls } from './TouchControls';
@@ -250,6 +250,10 @@ export function OnlineCanvas(props: Props) {
         wallBounds.max.set(wall.maxX + 0.28, wall.height, wall.maxZ + 0.28);
         if (viewRay.intersectBox(wallBounds, impact)) max = Math.min(max, impact.distanceTo(viewRay.origin));
       }
+      if (hideouts) {
+        const roof = hideoutRoofHit(viewRay.origin, viewRay.at(max, impact), callbacks.current.snapshot.buildings, 0.12);
+        if (roof) max *= roof.t;
+      }
       return max;
     };
     let engaged = false;
@@ -412,7 +416,7 @@ export function OnlineCanvas(props: Props) {
         if (!shoulder && !free) return { yaw, pitch };
         raycaster.setFromCamera(free ? pointer : fixedPointer, camera);
         const { players, buildings } = callbacks.current.snapshot;
-        return shoulderAim(raycaster.ray, eye, buildings, players, playerId, hideouts, callbacks.current.snapshot.drone);
+        return shoulderAim(raycaster.ray, eye, buildings, players, playerId, hideouts, callbacks.current.snapshot.drones);
       }
       if (mode === 'TACTICAL') {
         if (tacticalPointer && !snapCamera) {
@@ -443,7 +447,7 @@ export function OnlineCanvas(props: Props) {
         if (mode === 'COCKPIT' || weapon === 'mortar') return {yaw, pitch};
         raycaster.setFromCamera(fixedPointer, camera);
       }
-      return chasePointer(raycaster.ray, self, callbacks.current.snapshot.buildings, visibleRivals, callbacks.current.snapshot.drone);
+      return chasePointer(raycaster.ray, self, callbacks.current.snapshot.buildings, visibleRivals, callbacks.current.snapshot.drones);
     };
     const makeInput = (resolve = true): OnlineInput => {
       const active = engaged && callbacks.current.snapshot.phase === 'playing' && !document.hidden;
@@ -923,7 +927,7 @@ export function OnlineCanvas(props: Props) {
           projectile.y + projectile.vy * extrapolate, projectile.z + projectile.vz * extrapolate);
       });
       const cut = briefing && reel ? reel(briefing, camera.aspect, idle ? 0 : dt, snapshot) : null;
-      drone?.update(cut?.preview ?? snapshot, idle ? 0 : dt, yaw, !!cut);
+      drone?.update(cut ? cut.preview ?? { ...snapshot, drones: [] } : snapshot, idle ? 0 : dt, yaw, !!cut);
       effects3D?.update(dt, selfTank.position, snapshot.smokes);
       const smokeIds = new Set(snapshot.smokes.map((cloud) => cloud.id));
       smokeClouds.forEach((mesh, id) => {

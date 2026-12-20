@@ -1,8 +1,8 @@
 import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
-import { DELHI_HIDEOUTS, hasHideouts } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, hasHideouts, hideoutRoofHit } from '../game/delhiHideouts';
 import { deployOperation, reachableBody } from './operation';
-import { advanceSquadFlash, blindFire, flashPlayer, reserveSquadFlash } from './squadFlash';
+import { advanceSquadFlash, blindFire, flashPlayer, isSquadAlert, reserveSquadFlash } from './squadFlash';
 import { carBlocksStep, carHit, damageCar, moveStreetCars } from './trafficPhysics';
 import {
   BREACH_RADIUS, breachCenterForImpact, pointInsideBreach, registerBreachHit,
@@ -28,7 +28,7 @@ import {
   ONLINE_DEPLOYMENT_SECONDS, ONLINE_INPUT_TIMEOUT, ONLINE_LIVES, ONLINE_MORTAR_INTERVAL,
   ONLINE_MORTAR_RANGE, ONLINE_MORTAR_RELOAD, ONLINE_MOVE_SPEED, ONLINE_TICK_RATE, DELHI_SPRINT_SPEED, SQUAD_IDS,
   type Firearm, type InfantryWeapon, type OnlineBuilding, type OnlineEvent, type OnlineInput, type OnlinePlayer,
-  type OnlineProjectile, type OnlineSnapshot, type PlayerId, type Point3,
+  type OnlineProjectile, type OnlineSnapshot, type PlayerId, type Point3, type SurveillanceDrone,
 } from './protocol';
 
 const FIXED_STEP = 1 / ONLINE_TICK_RATE;
@@ -46,7 +46,7 @@ export const INFANTRY_SPAWNS: Record<PlayerId, [number, number]> = {
 const EPSILON = 1e-7;
 type Obstacle = ArenaObstacle & { id: number; height: number };
 type Attack = InfantryWeapon | OnlineProjectile['kind'];
-type Collision = { t: number; building?: number; car?: number; player?: PlayerId; headshot?: boolean; drone?: true };
+type Collision = { t: number; building?: number; car?: number; player?: PlayerId; headshot?: boolean; drone?: SurveillanceDrone };
 type ReceivedInput = {
   value: OnlineInput;
   at: number;
@@ -379,8 +379,12 @@ export class OnlineSimulation {
     delete this.state.radar;
     delete this.state.squadFlashCooldown;
     delete this.state.alarmFlashUsed;
-    delete this.state.drone;
-    delete this.state.droneCooldown;
+    delete this.state.drones;
+    delete this.state.lastDroneDownAt;
+    delete this.state.searchUntil;
+    delete this.state.huntReport;
+    delete this.state.hunters;
+    delete this.state.squadHunter;
     this.state.players = this.state.players.map((p) => ({ ...this.createPlayer(p.id, p.name), ready: true }));
     this.state.buildings = this.createBuildings(this.state.arenaId);
     this.state.projectiles = [];
@@ -647,7 +651,7 @@ export class OnlineSimulation {
       ...(kit.suppressed && weapon === 'rifle' ? { suppressed: true } : {}) });
     if (!hit) return;
     if (hit.drone) {
-      this.hitDrone(at, weapon);
+      this.hitDrone(hit.drone, at, weapon);
       return;
     }
     if (hit.car !== undefined) damageCar(this.state, hit.car, at);
@@ -662,7 +666,7 @@ export class OnlineSimulation {
 
   private launch(player: OnlinePlayer, kind: OnlineProjectile['kind'], input: OnlineInput) {
     if (kind === 'flash' && hasHideouts(this.state) && player.id !== 'p1' && validThrowDistance(input.aimDistance)) {
-      const arc = grenadeLaunch(player, input.yaw, input.aimDistance);
+      const arc = grenadeLaunch(player, input.yaw, input.aimDistance, this.state.buildings);
       this.state.projectiles.push({ id: this.nextId++, owner: player.id, kind, ...arc,
         life: arc.life + FIXED_STEP });
       this.event('shot', arc, { owner: player.id, weapon: kind });
@@ -704,7 +708,8 @@ export class OnlineSimulation {
   }
 
   private firstCollision(from: Point3, to: Point3, owner: PlayerId, weapon: Attack, hitPlayers = true): Collision | null {
-    const { obstacles, ramps } = liveGeometry(this.state.arenaId, this.state.buildings, hasHideouts(this.state));
+    const hideouts = hasHideouts(this.state);
+    const { obstacles, ramps } = liveGeometry(this.state.arenaId, this.state.buildings, hideouts);
     let first: Collision | null = null;
     const consider = (t: number | null, extra: Omit<Collision, 't'> = {}) => {
       if (t !== null && t >= 0 && t <= 1 && (!first || t < first.t)) first = { t, ...extra };
@@ -716,11 +721,15 @@ export class OnlineSimulation {
       { building: obstacle.id },
     );
     for (const ramp of ramps) consider(rampIntersection(from, to, ramp));
+    const roof = hideouts && hideoutRoofHit(from, to, this.state.buildings);
+    if (roof) consider(roof.t, { building: roof.id });
     const car = carHit(this.state.cars, from, to);
     if (car) consider(car.t, { car: car.car });
-    if (owner === 'p1' && this.state.operation && this.state.squad && this.state.drone
+    if (owner === 'p1' && this.state.operation && this.state.squad && this.state.drones
       && weapon !== 'smoke' && weapon !== 'flash' && weapon !== 'knife') {
-      consider(droneIntersection(from, to, this.state.drone), { drone: true });
+      for (const drone of this.state.drones) {
+        consider(droneIntersection(from, to, drone), { drone });
+      }
     }
     if (hitPlayers) for (const player of this.state.players) {
       if (this.state.squad && owner !== 'p1' && player.id !== 'p1') continue;
@@ -756,9 +765,7 @@ export class OnlineSimulation {
     this.state.projectiles = survivors;
   }
 
-  private hitDrone(point: Point3, weapon: Attack) {
-    const drone = this.state.drone;
-    if (!drone) return;
+  private hitDrone(drone: SurveillanceDrone, point: Point3, weapon: Attack) {
     drone.hp -= weapon === 'rifle' ? 8 : weapon === 'pistol' ? 5 : 40;
     if (drone.hp > 0) {
       this.event('impact', point, { owner: 'p1', weapon });
@@ -767,16 +774,14 @@ export class OnlineSimulation {
     // The airborne explosion is visual only: don't run the ground blast or
     // hideout destruction logic on anyone sheltering beneath the drone.
     this.event('blast', drone, { owner: 'p1', weapon });
-    delete this.state.drone;
-    this.state.droneCooldown = 60;
-    this.state.hunters = [];
-    delete this.state.squadHunter;
+    this.state.drones = this.state.drones?.filter(unit => unit.id !== drone.id);
+    this.state.lastDroneDownAt = this.state.time;
   }
 
   private resolveProjectile(projectile: OnlineProjectile, collision: Collision, from: Point3, to: Point3) {
     const point = lerpPoint(from, to, collision.t);
     if (collision.drone) {
-      this.hitDrone(point, projectile.kind);
+      this.hitDrone(collision.drone, point, projectile.kind);
       return;
     }
     const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
@@ -840,8 +845,8 @@ export class OnlineSimulation {
     } else {
       let affected = 0;
       const squadFlash = this.state.operation && this.state.squad && projectile.owner !== 'p1';
-      // A throw already in flight when the drone launches still counts.
-      if (squadFlash && (this.state.alarm || this.state.drone)) this.state.alarmFlashUsed = true;
+      // A throw already in flight when a search starts still counts.
+      if (squadFlash && isSquadAlert(this.state)) this.state.alarmFlashUsed = true;
       for (const player of this.state.players) {
         if (player.lives && player.id !== projectile.owner && (!this.state.squad || player.id === 'p1' || projectile.owner === 'p1')
           && Math.hypot(player.x - blast.x, player.y - blast.y, player.z - blast.z) <= 18
@@ -862,6 +867,8 @@ export class OnlineSimulation {
   }
 
   private blocked(from: Point3, target: Point3, obstacles: Obstacle[]) {
+    if (hasHideouts(this.state) && hideoutRoofHit(from,
+      { x: target.x, y: target.y + 0.85, z: target.z }, this.state.buildings)) return true;
     return effectBlockedByCover(from, target, obstacles,
       (obstacle) => this.state.buildings[obstacle.id]?.breaches ?? [],
       BREACH_RADIUS * 0.86);

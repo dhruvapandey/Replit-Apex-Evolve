@@ -45,10 +45,12 @@ export type Point3 = { x: number; y: number; z: number };
 
 /** Local Evolve only. Contact is a sighting, never a reference to the player. */
 export type SurveillanceDrone = Point3 & {
+  /** Stable sector index: NW, NE, SW, SE. Destroyed drones leave a gap. */
+  id: number;
+  mode: 'patrol' | 'responding' | 'returning';
   yaw: number;
   range: number;
   halfAngle: number;
-  life: number;
   hp: number;
   lock: number;
   tracking: boolean;
@@ -143,8 +145,10 @@ export type OnlineSnapshot = {
   operation?: boolean;
   hunters?: PlayerId[];
   alarm?: number;
-  drone?: SurveillanceDrone;
-  droneCooldown?: number;
+  drones?: SurveillanceDrone[];
+  lastDroneDownAt?: number;
+  searchUntil?: number;
+  huntReport?: XzPoint & { time: number };
   alarmFlashUsed?: boolean;
   squadFlashCooldown?: number;
   stealthBonus?: number;

@@ -1,6 +1,7 @@
 import type { Ray } from 'three';
 import { CANNON_MIN_PITCH, CANNON_MAX_PITCH, clampCannonPitch } from '../game/cannon';
 import { delhiWalls } from '../game/delhi';
+import { hideoutRoofHit } from '../game/delhiHideouts';
 import type { OnlineBuilding, OnlinePlayer, Point3 } from './protocol';
 import { droneIntersection, soldierIntersection, tankIntersection, wallIntersection } from './simulation';
 
@@ -22,10 +23,11 @@ export function infantryLook(yaw: number, pitch: number, dx: number, dy: number,
 // Over-the-shoulder shots still originate at eye level. Converge at the
 // nearest visible surface instead of firing parallel to the camera ray.
 export function shoulderAim(ray: Ray, eye: Point3, buildings: readonly OnlineBuilding[],
-  players: readonly OnlinePlayer[], local: OnlinePlayer['id'], hideouts = false, drone?: Point3) {
+  players: readonly OnlinePlayer[], local: OnlinePlayer['id'], hideouts = false, drones: readonly Point3[] = []) {
   const from = ray.origin;
   const to = ray.at(400, from.clone());
   let end = to.y < 0 ? from.y / (from.y - to.y) : 1;
+  if (hideouts) end = Math.min(end, hideoutRoofHit(from, to, buildings)?.t ?? 1);
   for (const wall of delhiWalls(buildings, hideouts)) {
     const t = wallIntersection(from, to, wall, wall.id < 0 ? undefined : buildings.find(b => b.id === wall.id));
     if (t !== null) end = Math.min(end, t);
@@ -35,7 +37,7 @@ export function shoulderAim(ray: Ray, eye: Point3, buildings: readonly OnlineBui
     const hit = soldierIntersection(from, to, player);
     if (hit) end = Math.min(end, hit.t);
   }
-  if (drone) end = Math.min(end, droneIntersection(from, to, drone) ?? 1);
+  for (const drone of drones) end = Math.min(end, droneIntersection(from, to, drone) ?? 1);
   const target = to.lerpVectors(from, to, end);
   const dx = target.x - eye.x, dz = target.z - eye.z;
   if (dx * ray.direction.x + dz * ray.direction.z < 0.001) {
@@ -73,7 +75,8 @@ export function edgePan(x: number) {
 
 // The camera sits above and behind the player's game piece. Resolve the
 // point under the sight instead of moving the sight as geometry passes it.
-export function chasePointer(ray: Ray, player: Point3, buildings: readonly OnlineBuilding[], rivals: readonly Point3[], drone?: Point3) {
+export function chasePointer(ray: Ray, player: Point3, buildings: readonly OnlineBuilding[],
+  rivals: readonly Point3[], drones: readonly Point3[] = []) {
   const from = ray.origin;
   const to = ray.at(240, from.clone());
   let end = to.y < 0 ? from.y / (from.y - to.y) : 1;
@@ -85,7 +88,7 @@ export function chasePointer(ray: Ray, player: Point3, buildings: readonly Onlin
     const t = tankIntersection(from, to, rival);
     if (t !== null) end = Math.min(end, t);
   }
-  if (drone) end = Math.min(end, droneIntersection(from, to, drone) ?? 1);
+  for (const drone of drones) end = Math.min(end, droneIntersection(from, to, drone) ?? 1);
   const target = to.lerpVectors(from, to, end);
   const dx = target.x - player.x;
   const dz = target.z - player.z;

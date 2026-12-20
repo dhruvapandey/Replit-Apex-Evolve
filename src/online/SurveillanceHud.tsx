@@ -1,28 +1,49 @@
-import { Drone, EyeOff, Siren } from 'lucide-react';
-import type { OnlineSnapshot } from './protocol';
-import { LOCK_SECONDS } from './surveillance';
+import { Drone, EyeOff, ShieldCheck, Siren } from 'lucide-react';
+import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
+import { LOCK_SECONDS, LOST_SECONDS, underHideoutRoof } from './surveillance';
+
+function warning(snapshot: OnlineSnapshot) {
+  const { time, players: [self], lastDroneDownAt, drones = [], escapedAt, searchUntil } = snapshot;
+  let scanning: SurveillanceDrone | undefined;
+  let lastSeen = -Infinity;
+  // Two beams may overlap. Show the most imminent lock, never the sum.
+  for (const d of drones) {
+    if (d.lock > (scanning?.lock ?? 0)) scanning = d;
+    if (d.contact) lastSeen = Math.max(lastSeen, d.contact.time);
+  }
+  if (scanning) return {
+    level: scanning.tracking ? 'tracked' : 'scanning',
+    text: scanning.tracking ? 'Detected · Break sight' : 'Scanning · Move',
+    progress: scanning.lock / LOCK_SECONDS,
+  };
+  if (lastDroneDownAt !== undefined && time - lastDroneDownAt < 3) {
+    return { level: 'clear', text: drones.length ? 'Drone down' : 'Airspace clear' };
+  }
+  if (escapedAt !== undefined && time - escapedAt < 4) return { level: 'clear', text: 'Escaped · +500 · +1 smoke' };
+  const sheltered = drones.length > 0 && self && underHideoutRoof(snapshot, self);
+  const lost = LOST_SECONDS - (time - lastSeen);
+  if (lost > 0) return { level: 'lost', text: sheltered ? 'Under cover · Lost contact' : 'Lost contact', seconds: lost };
+  if (sheltered) return { level: 'sheltered', text: 'Roof · Hidden from drones' };
+  if (searchUntil && searchUntil > time && drones.length) {
+    return { level: 'search', text: 'Drone search', seconds: searchUntil - time };
+  }
+}
 
 export function SurveillanceHud({ snapshot }: { snapshot: OnlineSnapshot }) {
-  const { alarm, drone, droneCooldown, escapedAt, time } = snapshot;
-  const escaped = escapedAt !== undefined && time - escapedAt < 4;
-  const down = (droneCooldown ?? 0) > 56;
-  if (!drone && !alarm && !escaped && !down) return null;
-  const level = !drone ? 'clear' : drone.tracking ? 'tracked' : drone.lock ? 'scanning'
-    : drone.contact ? 'lost' : 'search';
-  const status = !drone ? escaped && !down ? 'Escaped detection' : droneCooldown ? 'Drone down' : 'Search ended'
-    : drone.tracking ? 'Detected · Break sight' : drone.lock ? 'Scanning · Move'
-    : drone.contact ? 'Lost contact' : 'Drone searching';
-  return <div className={'surveillance ' + level}>
+  const { alarm } = snapshot;
+  const status = warning(snapshot);
+  if (!status && !alarm) return null;
+  const Icon = status?.level === 'sheltered' ? ShieldCheck
+    : status?.level === 'clear' || status?.level === 'lost' ? EyeOff : Drone;
+  return <div className={'surveillance ' + (status?.level ?? 'alert')}>
     {!!alarm && <span className="city-alarm"><Siren size={15}/>Alarm {Math.ceil(alarm)}s</span>}
-    <span className="drone-status">
-      {level === 'clear' || level === 'lost' ? <EyeOff size={17}/> : <Drone size={18}/>}
-      <b>{status}</b>
-      {drone ? <time>{Math.ceil(drone.life - 1e-7)}s</time>
-        : escaped && !down ? <span>+500 · +1 smoke</span> : droneCooldown ? <time>{Math.ceil(droneCooldown)}s</time> : null}
-    </span>
-    {drone && <div className="lock-meter" role="meter" aria-label="Drone detection"
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(drone.lock / LOCK_SECONDS * 100)}>
-      <i style={{ transform: 'scaleX(' + drone.lock / LOCK_SECONDS + ')' }}/>
+    {status && <span className="drone-status">
+      <Icon size={17}/><b>{status.text}</b>
+      {status.seconds !== undefined && <time>{Math.max(1, Math.ceil(status.seconds - 1e-7))}s</time>}
+    </span>}
+    {status?.progress !== undefined && <div className="lock-meter" role="meter" aria-label="Drone detection"
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress * 100)}>
+      <i style={{ transform: 'scaleX(' + status.progress + ')' }}/>
     </div>}
   </div>;
 }

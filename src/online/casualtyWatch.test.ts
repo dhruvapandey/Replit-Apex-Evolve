@@ -47,8 +47,9 @@ it.each([true, false])('Flanker flashes the ambush without dealing blast damage;
 
 it.each(['wall', 'smoke', 'blind', 'stale', 'no casualty', 'clear'])('requires a visible body and fresh contact: %s', scenario => {
   const { game, player, scout, flanker, think } = ambush();
-  Object.assign(flanker, hideoutPoint(site, -1.4, 16), { yaw: Math.PI });
+  Object.assign(flanker, hideoutPoint(site, 1.4, 16), { yaw: Math.PI });
   const { state } = game;
+  state.radar!.p1 = { ...site.peek };
   if (scenario === 'wall') Object.assign(scout, site.pocket);
   if (scenario === 'smoke') state.smokes.push({ ...site.entry, id: 1, y: 0, radius: 3, life: 8 });
   if (scenario === 'blind') flanker.blind = 2;
