@@ -10,7 +10,10 @@ function warning(snapshot: OnlineSnapshot) {
     if (d.contact) lastSeen = Math.max(lastSeen, d.contact.time);
   }
   // A roof can hide you from the air, not a patrol looking through the door.
-  if (snapshot.guardSight) return { level: 'spotted', text: 'Patrol spotted you' };
+  if (snapshot.guardSight) return { level: 'spotted', text: snapshot.duelRole ? 'Rival spotted you' : 'Patrol spotted you' };
+  if (snapshot.escortDownAt !== undefined && time - snapshot.escortDownAt < 3) {
+    return { level: 'search', text: 'Escort down · Rival alerted' };
+  }
   if (drones.length && self && underSkylight(snapshot, self)) {
     return { level: 'exposed', text: 'Skylight · Exposed' };
   }

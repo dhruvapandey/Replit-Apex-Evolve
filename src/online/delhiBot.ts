@@ -2,9 +2,10 @@ import { DELHI_LIMIT, DELHI_WATER, delhiWalls } from '../game/delhi';
 import { hasHideouts, intactHideouts } from '../game/delhiHideouts';
 import { tankPositionBlocked, type XzPoint } from '../game/physics';
 import { specialistProfile } from '../game/enemyAi';
-import { founderAmbush, type DelhiGenome } from './delhiSquad';
+import { DUEL_START_POWER, founderAmbush, type DelhiGenome } from './delhiSquad';
 import { delhiRoute, delhiVisible } from './delhiNavigation';
 import { duelCover, duelUtility, screenStep } from './duelTactics';
+import { createDuelDefense } from './eliteDuel';
 import { eyeHeight, INFANTRY, usableWeapon } from './infantry';
 import { disorientedRun } from './infantryDisorientation';
 import { ambushPost, casualtyWatch } from './infantryTactics';
@@ -85,6 +86,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
   let cover: ReturnType<typeof duelCover> | undefined;
   let utility: ReturnType<typeof duelUtility> | undefined;
   let screen: ReturnType<typeof screenStep> | undefined;
+  let defense: ReturnType<typeof createDuelDefense> | undefined;
 
   return (state: OnlineSnapshot): OnlineInput => {
     const input = emptyOnlineInput(++seq);
@@ -102,7 +104,10 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     const role = duel ?? (state.squad ? specialty : undefined);
     const stats = duel && specialty !== duel ? specialistProfile(duel) : role ? genes : undefined;
     const power = stats ? state.squadPower ?? 1 : 1;
-    const pace = stats ? Math.min(1, ((duel ? 0.62 : 0.4) + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0)) * Math.sqrt(power)) : 1;
+    const elite = operation && !!duel && !state.squad;
+    const relativePower = elite ? power / DUEL_START_POWER : power;
+    const pace = stats ? Math.min(1, ((duel ? 0.62 : 0.4) + stats.speed * 0.09 + (role === 'sprinter' ? 0.06 : 0))
+      * Math.sqrt(relativePower)) : 1;
     const space = stats ? 49 + 24 * (stats.coverDiscipline - stats.aggression)
       + (role === 'marksman' ? 22 : role === 'sprinter' ? -10 : 0) : 72;
     const standoff = (space + (duel ? 19 : 0) + (ranger ? 30 : 0)) * (infantry ? 0.46 : 1);
@@ -117,6 +122,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
       lastCorner = undefined;
       home = { x: self.x, z: self.z };
       homeYaw = self.yaw;
+      defense = elite ? createDuelDefense(self, state, ambush, danger) : undefined;
       patrol = operation && role ? sectorPatrol(home, role, state.code + ':' + round + ':' + id) : undefined;
       returning = false;
       if (hasHideouts(state)) {
@@ -159,11 +165,16 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     const hideouts = hasHideouts(state);
     const responders = operation ? state.hunters : undefined;
     const report = responders?.includes(id) ? state.huntReport : undefined;
-    const guard = !!stats && (operation ? !report :
+    const noise = operation ? director?.heard(id, time) : undefined;
+    defense?.update(self, state, report ?? noise);
+    if (defense) home = defense.home;
+    const hold = defense?.holding && (defense.moving || defense.ambushing(time)
+      || (report && distance(home, report) < (defense.style === 'Defender' ? 45 : defense.style === 'Sniper' ? 70 : 15)));
+    const guard = !!stats && (operation ? !report || hold === true :
       !!state.squad && (state.squadHunter ?? activeHunter(state.players, hideouts)) !== id);
     if (operation && guard !== onPatrol) {
       onPatrol = guard;
-      returning = guard && distance(self, home) > 12;
+      returning = guard && !defense?.moving && distance(self, home) > 12;
       checkedSector = undefined;
       route = [];
       nextRoute = 0;
@@ -185,7 +196,6 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     else if (sweep.time !== scan?.time) scan = { ...sweep[rival], time: sweep.time };
     let fix = report ?? scan;
     if (lastSeen && (!fix || lastSeen.time > fix.time) && (!operation || time - lastSeen.time < 5)) fix = lastSeen;
-    const noise = operation && director?.heard(id, time);
     if (noise && (!fix || noise.time >= fix.time)) fix = noise;
     const contact = visible ? { x: target.x, z: target.z, time } : fix;
     if (watch?.(self, state, input, contact, visible, dt)) {
@@ -254,7 +264,8 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
         velocity.z += 0.22 * ((target.z - lastSeen.z) / elapsed - velocity.z);
       } else if (elapsed > 0.2) {
         velocity = { x: 0, z: 0 };
-        const reaction = stats ? (1.4 - stats.navigation * 0.65) / power : 0.85;
+        // Power already affects reaction and drift. Calibrate once, not on top of 115%.
+        const reaction = stats ? (1.4 - stats.navigation * 0.65) * (elite ? 0.8 : 1) / relativePower : 0.85;
         nextAction = Math.max(nextAction, time + reaction * (1 - 0.42 * alertness));
       }
       lastSeen = { x: target.x, z: target.z, time };
@@ -290,14 +301,16 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
         * (stats ? Math.min(1, stats.predictionLead * Math.sqrt(power) + (role === 'marksman' ? 0.2 : 0)) : 0.79);
       lookAt = { x: target.x + velocity.x * lead, z: target.z + velocity.z * lead };
     } else if (guard && role) {
-      const step = patrol ? patrol(self, state, time - start) : patrolPost(home, state, role, time - start);
+      const step = defense?.holding ? undefined : defense && !infantry && (time - start < 9 || defense.alert(time))
+        ? defense.tankPost(time - start, time)
+        : patrol ? patrol(self, state, time - start) : patrolPost(home, state, role, time - start);
       const moving = step && distance(self, step) > 0.5;
       if (step) {
         const scale = pace / Math.max(2, distance(self, step) * (patrol ? 1.35 : 1.8));
         input.moveX = (step.x - self.x) * scale;
         input.moveZ = (step.z - self.z) * scale;
       }
-      const scan = Math.sin((time - start) * 0.48 + seed);
+      const scan = Math.sin((time - start) * (defense?.alert(time) ? 1.7 : 0.48) + seed);
       const scanYaw = moving ? Math.atan2(-input.moveX, -input.moveZ) + scan * 0.38 : homeYaw + scan * 1.22;
       lookAt = fix ?? (operation ? { x: self.x - Math.sin(scanYaw), z: self.z - Math.cos(scanYaw) } : step);
     }
@@ -326,6 +339,14 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
         if (checkedSector && distance(checkedSector, destination) > 16) checkedSector = undefined;
         let goal = ((state.squad || report) && !ranger) || checkedSector ? destination : crossing ?? (distance(self, destination) > 40
           ? approach(self, destination, state, standoff + 16) : destination);
+        if (report && defense && !visible && !checkedSector && distance(self, destination) > 24) {
+          if (defense.style === 'Flanker') goal = intercept(self, destination, state, seed);
+          else if (defense.style !== 'Hunter') {
+            const gap = distance(self, destination);
+            const lane = approach(self, destination, state, Math.min(standoff, gap * .6));
+            if (distance(lane, self) < gap) goal = lane;
+          }
+        }
         if (report && responders && responders.length > 1 && !visible && !checkedSector && distance(self, destination) > 24) {
           const flanker = responders.find(p => specialist(p)?.role === 'navigator') ?? responders.at(-1);
           if (flanker === id) goal = intercept(self, destination, state, seed);
@@ -366,7 +387,10 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     if (!lookAt) return input;
 
     if (returning && distance(self, home) < 6) returning = false;
-    const inCover = inDuelCover || (guard && !returning && post?.(self, state, input, contact, visible, pace));
+    if (defense?.moving) returning = false;
+    const aim = !inDuelCover && guard && !returning && defense?.defend(self, state, input, contact, visible, pace);
+    if (aim && !visible) lookAt = aim;
+    const inCover = inDuelCover || !!aim || (guard && !returning && post?.(self, state, input, contact, visible, pace));
     if (operation && post && inCover && !contact) lookAt = post.opening;
     if (stats && !inCover) steerSquad(input, self, state, guard ? home : undefined,
       role === 'dodger' && !infantry ? (0.24 + stats.evasion * 0.4) * power : 0);
@@ -419,7 +443,7 @@ export function createDelhiBot(id: PlayerId = 'p2', genome?: DelhiGenome, direct
     }
 
     const bearing = Math.atan2(self.x - lookAt.x, self.z - lookAt.z);
-    const precision = (role === 'marksman' ? 0.68 : 1) / power;
+    const precision = (role === 'marksman' ? 0.68 : 1) * (elite ? 0.85 : 1) / relativePower;
     if (infantry && visible) {
       const range = Math.max(1, distance(self, target));
       // Hitscan needs no tank-shell lead. Aim around the chest, with a

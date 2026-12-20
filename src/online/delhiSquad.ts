@@ -6,6 +6,7 @@ import type { OnlineSnapshot, PlayerId } from './protocol';
 import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 export { DELHI_SQUAD };
+export const DUEL_START_POWER = 1.15;
 export type DelhiGenome = EnemyGenome & { ambush?: number };
 
 export function founderAmbush(role: EnemyGenome['role']) {
@@ -26,7 +27,7 @@ export function nextSquadPower(current: number, winner: PlayerId | null) {
 }
 
 /** The population lives for one solo run only; no genome data goes online. */
-export function createDelhiSquad(seed: string, infantry = false, operation = false) {
+export function createDelhiSquad(seed: string, infantry = false, operation = false, startingPower = 1) {
   const members: ReturnType<typeof operationRoster> = operation ? operationRoster(1) : [...DELHI_SQUAD];
   const roles = members.map(member => member.role);
   const rng = createSeededRandom(seed);
@@ -45,7 +46,7 @@ export function createDelhiSquad(seed: string, infantry = false, operation = fal
   }
   let generation = 1;
   let retries = 0;
-  let squadPower = 1;
+  let squadPower = startingPower;
   let mutationPercent = 0;
   let lastEventId = 0;
   const results = members.map(() => ({ hits: 0, shots: 0, survived: 0 }));

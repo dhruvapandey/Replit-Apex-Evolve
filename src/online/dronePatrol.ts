@@ -3,14 +3,20 @@ import { DELHI_HIDEOUTS, hasHideouts, hideoutSkylights } from '../game/delhiHide
 import { lineOfSightBlocked, type XzPoint } from '../game/physics';
 import { createSeededRandom } from '../simulation/random';
 import { delhiRoute } from './delhiNavigation';
+import { escortStation } from './escort';
 import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
 
 export const DRONE_COUNT = 4;
 export const droneCount = (generation: number) => DRONE_COUNT + Math.max(0, generation - 1);
 
-export function droneModel(generation: number, id = 0) {
+export function droneModel(generation: number, id = 0, escort = false) {
   const wins = Math.max(0, generation - 1);
   const roamer = id >= DRONE_COUNT;
+  if (escort) return {
+    speed: 8 + 3 * wins / (wins + 6),
+    range: 55 + Math.min(wins * 1.5, 6),
+    halfAngle: (37.5 + Math.min(wins, 5)) * Math.PI / 180,
+  };
   // Keep improving, but avoid unshootable speeds on long runs.
   return {
     speed: (4.8 + 5.4 * wins / (wins + 6)) * (roamer ? 1.3 : 1),
@@ -48,6 +54,10 @@ export function createPatrols(state: OnlineSnapshot) {
   const outsideSpawn = (point: XzPoint, range: number) => distance(point, state.players[0]) > range + 32;
   const starts = stations.map((home, id) =>
     spawns.pick(home.filter(p => outsideSpawn(p, droneModel(generation, id).range))));
+  const escortId = state.operation && state.duelRole && !state.squad && state.players[1]
+    ? sector(state.players[1]) : -1;
+  const escort = escortId >= 0 ? escortStation(state) : undefined;
+  if (escort) starts[escortId] = escort.at;
   // Sample clear stretches of street without replacement. Densify the
   // candidate grid on long runs rather than piling up on intersections.
   const lanes: XzPoint[] = [];
@@ -62,11 +72,18 @@ export function createPatrols(state: OnlineSnapshot) {
 
   return Array.from({ length: count }, (_, id) => {
     const rng = createSeededRandom(seed + ':' + id);
-    const { range, halfAngle } = droneModel(generation, id);
+    const { range, halfAngle } = droneModel(generation, id, id === escortId);
     const roaming = id >= DRONE_COUNT;
     const start = roaming ? lanes.splice(spawns.int(0, lanes.length - 1), 1)[0] : starts[id];
     const drone: SurveillanceDrone = { ...start, id, mode: 'patrol', y: 9, hp: 40, range, halfAngle,
       yaw: 0, tracking: false };
+    if (escort && id === escortId) {
+      drone.escort = true;
+      drone.yaw = escort.yaw;
+      // The escort has no home circuit: surveillance updates its station as
+      // its teammate moves. A shootdown removes that flight for this round.
+      return { drone, patrol: { next: () => [], returnPath: () => [] } };
+    }
     const route = (from: XzPoint, to: XzPoint) => delhiRoute(from, to, state.buildings).slice(1);
     let station = roaming ? 0 : stations[id].indexOf(start);
     // Visit all four sectors in shuffled order, without ping-ponging

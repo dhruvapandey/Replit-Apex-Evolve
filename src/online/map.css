@@ -9,3 +9,17 @@
 .radar-label span:first-child{color:var(--gold)}
 .fleet-count{white-space:nowrap}
 .fleet-count.clear{color:#64e3be}
+.map-search text{font:700 15px var(--label);letter-spacing:.65px}
+.map-search .search-boundary{filter:drop-shadow(0 0 3px #ff493ca6)}
+.map-escort{filter:drop-shadow(0 1px 1px #000)}
+.field-sheet .operation.duel-rival{margin-right:36px;letter-spacing:.13em;line-height:1.4}
+.field-sheet .duel-rival:before{width:1.6em;flex-shrink:0}
+.city-map:is([data-focus=player],[data-focus=drone]) .map-search{opacity:.32}
+@media (prefers-reduced-motion:no-preference){
+  .map-search .search-boundary{animation:search-pulse 1.8s ease-in-out infinite}
+  .brief-map[data-paused=true] .search-boundary{animation-play-state:paused}
+}
+@keyframes search-pulse{
+  0%,100%{fill:#ff493c;fill-opacity:0}
+  50%{fill:#ff493c;fill-opacity:.32;stroke:#ffb09f}
+}

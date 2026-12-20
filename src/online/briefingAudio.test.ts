@@ -53,7 +53,7 @@ it('tracks actual playback seconds only for the current transmission, including 
   const { radio, audio, notify } = fixture();
   const progress = vi.fn();
   radio.transmit('duel-gps', notify, progress);
-  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-gps.mp3?v=rao-in-2');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-gps.mp3?v=rao-in-3');
   const previous = audio.ontimeupdate!;
   audio.currentTime = 2.75;
   previous();
@@ -68,7 +68,7 @@ it('tracks actual playback seconds only for the current transmission, including 
   expect(audio.ontimeupdate).toBeNull();
   current();
   radio.transmit('duel-drone', notify, progress);
-  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-drone.mp3?v=rao-in-1');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/duel-drone.mp3?v=rao-in-3');
   const last = audio.ontimeupdate!;
   radio.dispose();
   expect(audio.ontimeupdate).toBeNull();

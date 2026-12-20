@@ -43,10 +43,11 @@ export type InfantryState = {
 export type OnlinePhase = 'waiting' | 'countdown' | 'playing' | 'paused' | 'finished';
 export type Point3 = { x: number; y: number; z: number };
 
-/** Local Evolve only. Contact is a sighting, never a reference to the player. */
+/** Local operations only. Contact is a sighting, never a reference to the player. */
 export type SurveillanceDrone = Point3 & {
-  /** 0–3 patrol NW, NE, SW, SE. Higher IDs roam. Lost aircraft leave gaps. */
+  /** 0–3 patrol sectors or escort a duelist. Higher IDs roam. */
   id: number;
+  escort?: boolean;
   mode: 'patrol' | 'responding' | 'returning';
   yaw: number;
   range: number;
@@ -86,6 +87,8 @@ export type OnlinePlayer = Point3 & {
   lives: number;
   maxLives?: number;
   boost?: number;
+  /** Local AI movement only. Independent from damage, ammo and fire cadence. */
+  mobility?: number;
   connected: boolean;
   ready: boolean;
   infantry?: InfantryState;
@@ -157,6 +160,8 @@ export type OnlineSnapshot = {
   cars?: StreetCar[];
   /** Present only in a local duel. Human rooms never receive an AI role. */
   duelRole?: typeof DELHI_SQUAD[number]['role'];
+  duelSearch?: XzPoint & { radius: number };
+  escortDownAt?: number;
   nextRival?: string;
   /** Evolve progress is independent of round, which identifies each attempt. */
   generation?: number;

@@ -4,7 +4,8 @@ export const sequence = ['insertion', 'gps', 'cover', 'drone', 'escape'] as cons
 export type BriefingShot = typeof sequence[number];
 export type BriefingFrame = { shot: BriefingShot; paused: boolean };
 
-// Start each highlight on the matching phrase in Rao's two GPS recordings.
+// Start each highlight on the matching phrase in Rao's GPS recordings.
+const duelIntro = { focus: 'player', at: 0, text: 'Kite, Rao here. Just one target today. That gold arrow on your map? That’s you.' } as const;
 const drones = 'Those yellow symbols that look like butterflies? They’re drones. Stay out of their beams.';
 const mapScripts = {
   gps: [
@@ -13,7 +14,12 @@ const mapScripts = {
     { focus: 'drone', at: 8.4, text: drones },
   ],
   'duel-gps': [
-    { focus: 'player', at: 0, text: 'Kite, Rao here. Just one target today. That gold arrow on your map? That’s you.' },
+    duelIntro,
+    { focus: 'patrol', at: 5.6, text: 'The red dot is your rival. A dashed circle means we’ve lost the signal. Search that area.' },
+    { focus: 'drone', at: 11.38, text: drones },
+  ],
+  'duel-gps-armour': [
+    duelIntro,
     { focus: 'patrol', at: 5.6, text: 'The red dot is your rival. The cone shows where they’re looking.' },
     { focus: 'drone', at: 9.5, text: drones },
   ],
@@ -30,7 +36,8 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
   if (enemies === 1 && shot === 'drone') return {
     title: 'Watch the sky',
     clip: 'duel-drone',
-    line: 'Four drones, one in each sector. If a drone or your rival spots you, the alarm goes off. Shoot one down, and it stays down.',
+    line: 'Four drones. Three patrol the city. One guards your rival’s back. Look for the white brackets. That escort has a wider beam. '
+      + 'Shoot it down, and your rival’s on alert. Get spotted, and the alarm goes off.',
     hint: infantry ? 'Hide under solid roof panels   /   Avoid skylights' : 'Break sight behind buildings   /   Deploy smoke',
   };
   if (enemies === 1 && shot === 'escape') return {
@@ -49,7 +56,7 @@ export function briefingCue(shot: BriefingShot, infantry: boolean, touch: boolea
       hint: 'Objective   /   Eliminate ' + enemies + ' ' + (infantry ? 'hostiles' : 'tanks') + ' undetected',
     };
     case 'gps': {
-      const clip = enemies === 1 ? 'duel-gps' : 'gps';
+      const clip = enemies !== 1 ? 'gps' : infantry ? 'duel-gps' : 'duel-gps-armour';
       const cues = mapScripts[clip];
       return {
         title: enemies === 1 ? 'One target' : 'Eyes on Delhi',

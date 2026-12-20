@@ -65,11 +65,13 @@ export function duelUtility(role: Role, seed: number) {
     const arc = !!self.infantry && range < 30 && range >= 6 && grenadeCanReach(self, contact, state.buildings);
     const flash = self.flash && canSquadFlash(state) && (arc || (visible && range >= 10 && range < 36))
       && (!visible || shots || role === 'artillery' || role === 'navigator');
-    const smoke = self.smoke && visible && range >= 34 && range < 105
-      && (self.infantry?.reload || (shots >= smokeAfter && (self.smoke === 2 || self.lives <= (self.infantry ? 45 : 2))));
+    const pressured = state.operation && state.duelRole && !state.squad && self.lives < (self.infantry ? 100 : 5);
+    const smoke = self.smoke && visible && range >= (pressured ? 24 : 34) && range < 105
+      && (self.infantry?.reload || (pressured && self.smoke === 2)
+        || (shots >= smokeAfter && (self.smoke === 2 || self.lives <= (self.infantry ? 45 : 2))));
     if (!flash && !smoke) return false;
     // Place a screen slightly to one side to leave room for a short peek.
-    const offset = !flash && smoke ? (seed % 2 ? 0.29 : -0.29) : 0;
+    const offset = !flash && smoke && !pressured ? (seed % 2 ? 0.29 : -0.29) : 0;
     const bearing = Math.atan2(self.x - contact.x, self.z - contact.z) + offset;
     const delta = Math.atan2(Math.sin(bearing - self.yaw), Math.cos(bearing - self.yaw));
     input.yaw = self.yaw + Math.min(turnRate, Math.max(-turnRate, delta));

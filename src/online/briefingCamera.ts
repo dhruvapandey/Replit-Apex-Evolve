@@ -38,7 +38,7 @@ export function createBriefingCamera() {
       case 'drone':
       case 'escape': {
         const tracking = shot === 'escape';
-        const { range, halfAngle } = droneModel(1);
+        const { range, halfAngle } = state.drones?.find(drone => drone.escort) ?? droneModel(1);
         const z = tracking ? -38 + 6 * t : 10 + 5 * t;
         // The actual beam renderer clips to city geometry. Never send its
         // demonstration drone back to the simulation, audio, or player GPS.

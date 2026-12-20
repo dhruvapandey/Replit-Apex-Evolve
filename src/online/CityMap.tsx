@@ -87,11 +87,16 @@ export function CityMap({
   const sites = intactHideouts(snapshot?.buildings ?? []);
   const live = snapshot?.operation;
   const drones = snapshot?.drones;
+  const duel = live && snapshot.arenaId === 'delhi' && snapshot.duelRole && !squad;
+  const search = duel ? snapshot.duelSearch : undefined;
+  const escort = duel && drones?.find(d => d.escort);
   const fleetSize = droneCount(snapshot?.generation ?? 1);
   const randomizedPreview = !snapshot && (previewSquad || previewDuel);
   const hunterId = snapshot ? snapshot.squadHunter : previewSquad ? HUNTER_ORDER[0] : undefined;
   const self = snapshot?.players.find(p => p.id === playerId) ?? previewSpawn('p1', previewInfantry);
-  const contacts = snapshot ? snapshot.players.flatMap(p => {
+  // A concealed rival provides an area, not a target. Keep his fix out of
+  // the route planner, vision polygons and hunter rings as well as the dots.
+  const contacts = search ? [] : snapshot ? snapshot.players.flatMap(p => {
     const fix = live ? p : snapshot.radar?.[p.id];
     return p.id !== playerId && p.lives && fix ? [{ x: fix.x, z: fix.z, id: p.id }] : [];
   }) : randomizedPreview ? [] : SQUAD_IDS.slice(1, 2).map(id => previewSpawn(id, previewInfantry));
@@ -100,13 +105,15 @@ export function CityMap({
   const markers = contacts.map(contact => ({ ...contact, unit: squad ? specialist(contact.id) : undefined }));
   const hunter = markers.find(contact => contact.id === hunterId);
   const labels = expanded && squad ? labelPositions(markers, self, cover, waypoint, drones) : [];
-  const description = (live ? 'Colored cones show enemy sight. White rings mark hunters.'
+  const description = (search ? 'A dashed red circle marks your rival’s last known area, not an exact position.'
+    : live ? 'Colored cones show enemy sight. White rings mark hunters.'
     : randomizedPreview ? 'Starting positions change every deployment.' : squad
     ? 'Colored dots mark ' + (snapshot ? 'last radar fixes' : 'starting positions') + ': '
       + (markers.map(m => m.unit?.name).join(', ') || 'none') + '.'
       + (hunter ? ' The white ring marks the active hunter, ' + hunter.unit?.name + '.' : '')
     : snapshot ? 'Red dots mark your rivals’ last known positions.' : 'Red dots mark rival starting positions.')
     + (cover ? ' Teal brackets mark hideouts and open toward the entrance.' : '')
+    + (escort ? ' White brackets mark the escort drone.' : '')
     + (drones ? ' Active drones: ' + drones.length + ' of ' + fleetSize
       + '. Rings mark responding drones. Red beams indicate tracking.'
       + (fleetSize > DRONE_COUNT ? ' Violet chevrons mark fast roaming drones.' : '') : '');
@@ -157,14 +164,14 @@ export function CityMap({
           <path key={h.id} transform={`translate(${h.x} ${h.z}) rotate(${facingAngle[h.facing]})`}
             d={expanded ? 'M-6 -5V5H6V-5' : 'M-7 -6V6H7V-6'} strokeWidth={expanded ? 2 : 4.5}/>)}
       </g>}
-      {live && snapshot.players.slice(1).map(p => {
+      {live && !search && snapshot.players.slice(1).map(p => {
         const fan = sightFan(p, snapshot, expanded ? 30 : 12);
         const tint = snapshot.hunters?.includes(p.id) ? '#ff5540' : squad ? specialist(p.id)?.color : '#ff7656';
         return fan.length > 0 && <polygon className="sight-cone" key={p.id} clipPath={cropSight} fill={tint} fillOpacity=".32"
           stroke={tint} strokeOpacity=".8" strokeWidth={expanded ? .65 : 1.25} strokeLinejoin="round"
           points={fan.map(v => v.x.toFixed(1) + ',' + v.z.toFixed(1)).join(' ')}/>;
       })}
-      {live && snapshot.players.slice(1).filter(p => !p.lives && p.id !== snapshot.carrying).map(p =>
+      {live && !search && snapshot.players.slice(1).filter(p => !p.lives && p.id !== snapshot.carrying).map(p =>
         <path key={p.id} d="M-4 -4L4 4M4 -4L-4 4" transform={`translate(${p.x} ${p.z})`} stroke="#c5c3b5" strokeWidth="2"/>)}
       {expanded && <g className="city-names" textAnchor="middle">
         {names.map(({ x, z, name }) => <text key={name} x={x} y={z}>{name}</text>)}
@@ -181,6 +188,7 @@ export function CityMap({
           y={rect.minZ} width={rect.maxX - rect.minX} height={rect.maxZ - rect.minZ} fill="#fff8e0"
           strokeWidth={expanded ? 1 : 3}/>)}
       </g>)}
+      {search && <SearchArea area={search} expanded={expanded} self={self} drones={drones} waypoint={waypoint}/>}
       {!live && (!squad || snapshot) && markers.map(({ id, x, z, unit }) => <circle key={id} cx={x} cy={z}
         r={13 + age*7} stroke={unit?.color ?? '#ff5543'} strokeWidth="3"
         opacity={Math.max(0,1-age/DELHI_SWEEP_SECONDS)} fill="none"/>)}
@@ -198,6 +206,8 @@ export function CityMap({
       {drones?.map(drone =>
         <g key={drone.id} className="map-drone" transform={'translate('+drone.x+' '+drone.z+') scale('+(expanded ? .85 : 1.3)+')'}
           fill="#121617" stroke={beamColor(drone)} strokeWidth="2">
+          {escort === drone && <path className="map-escort" fill="none" stroke="#fff"
+            strokeWidth={expanded ? 2.5 : 3.5} d="M-5 -13H-13V-5 M5 -13H13V-5 M-13 5V13H-5 M13 5V13H5"/>}
           {drone.mode === 'responding' && <circle className="drone-responder" r="13" fill="none" strokeDasharray="6 4"/>}
           {drone.id >= DRONE_COUNT
             ? <g className="map-roamer">
@@ -210,6 +220,8 @@ export function CityMap({
             </>}
         </g>)}
       {briefingFocus && <g pointerEvents="none" fill="none" strokeWidth="1.7" className="map-locators">
+        {briefingFocus === 'patrol' && search &&
+          <circle cx={search.x} cy={search.z} r={search.radius} stroke="#ff6d56"/>}
         {briefingFocus === 'patrol' && markers.map(({ id, x, z, unit }) =>
           <circle key={id} cx={x} cy={z} r="10" stroke={unit?.color ?? '#ff6d56'}/>)}
         {briefingFocus === 'drone' && drones?.map(({ id, x, z }) =>
@@ -228,6 +240,29 @@ export function CityMap({
         : live ? <span>LIVE SIGHT</span> : signal ? <span>SCAN {Math.max(0, DELHI_SWEEP_SECONDS-age).toFixed(1)}s</span> : 'STANDBY'}
     </div>}
   </div>;
+}
+
+function SearchArea({ area, expanded, self, drones = [], waypoint }: {
+  area: NonNullable<OnlineSnapshot['duelSearch']>; expanded?: boolean;
+  self: XzPoint; drones?: XzPoint[]; waypoint?: XzPoint;
+}) {
+  const { x, z, radius } = area;
+  const dx = Math.max(-128, Math.min(128, x)) - x;
+  const dy = (radius + 16) * (z > 0 ? -1 : 1);
+  // Leave room for the escort, the player and a manually placed pin. This
+  // calculation deliberately has no access to the hidden rival's position.
+  const tagY = expanded && [dy, -dy].find(y =>
+    Math.abs(z + y) < 164 && [self, waypoint, ...drones].every(p =>
+      !p || Math.abs(p.x - x - dx) > 56 || Math.abs(p.z - z - y) > 23));
+  return <g className="map-search" pointerEvents="none" transform={`translate(${x} ${z})`}>
+    <circle r={radius} fill="#ff4431" fillOpacity=".28" stroke="#240e0f" strokeWidth={expanded ? 3 : 6}/>
+    <circle className="search-boundary" r={radius} fill="none" stroke="#ff725e"
+      strokeWidth={expanded ? 2 : 5} strokeDasharray={expanded ? '6 3' : '11 5'}/>
+    {tagY && <g transform={`translate(${dx} ${tagY})`}>
+      <rect x="-44" y="-10" width="88" height="20" rx="2" fill="#180d0e"/>
+      <text textAnchor="middle" y="5" fill="#ff8878">LAST KNOWN</text>
+    </g>}
+  </g>;
 }
 
 // Keep the tag upright and toward the map interior, even at a corner spawn.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { MissionBriefing } from './MissionBriefing';
+import { duelStyle } from './eliteDuel';
 import { briefingSequence, type BriefingFrame } from './briefing';
 import { ARENA_CONFIGS, type ArenaId } from '../game/arenas';
 import { AnalyticsConsent } from '../ui/AnalyticsConsent';
@@ -98,6 +99,7 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
   const infantry = snapshot ? !!snapshot.infantry : selectedInfantry;
   const self = snapshot?.players.find(player => player.id === playerId);
   const opponent = snapshot?.players.find(player => player.id !== playerId);
+  const style = snapshot?.duelRole && opponent ? duelStyle(opponent.name) : undefined;
   const rivalLives = squad ? snapshot?.players.filter(p => p.id !== playerId && p.lives > 0).length : opponent?.lives;
   const mode = squad ? 'delhi_evolve' : solo ? 'delhi_ai' : 'online';
   const combatUnit = infantry ? 'infantry' : 'tank';
@@ -317,13 +319,15 @@ export function OnlineDuel({ initialArena, onExit, solo, squad = false, settings
           {mapOpen && playing && <div className="field-overlay" data-game-ui>
             <section className={squad ? 'field-sheet squad-sheet' : 'field-sheet'} role="dialog" aria-modal="true" aria-label="Tactical map">
               <button className="field-close" aria-label="Back to duel" onClick={closeMap}><X/></button>
-              <div className="operation">{squad ? 'Evolution paused' : solo
-                ? <>{opponent?.name} · Gen {snapshot.generation} · {Math.round((snapshot.squadPower ?? 1) * 100)}% power</>
+              <div className={snapshot.duelRole ? 'operation duel-rival' : 'operation'}>{squad ? 'Evolution paused' : solo
+                ? <>{opponent?.name}{style && style !== opponent?.name ? ' · ' + style : ''} · Gen {snapshot.generation} · {Math.round((snapshot.squadPower ?? 1) * 100)}% power</>
                 : 'Live duel'}</div>
               <h2>Tactical map</h2>
               <CityMap expanded snapshot={snapshot} playerId={playerId} waypoint={waypoint} onPin={setWaypoint} touch={touch}/>
               {squad && <SquadRoster snapshot={snapshot}/>}
-              <p>Gold is you. {solo ? 'Cones show enemy sight. Violet drones roam. White rings mark hunters.' : 'Red marks the last radar sweep.'}{' '}
+              <p>Gold is you. {snapshot.duelRole
+                ? (infantry ? 'Dashed circle: last known area. ' : '') + 'Red dot: rival. White brackets: escort drone.'
+                : solo ? 'Cones show enemy sight. Violet drones roam. White rings mark hunters.' : 'Red marks the last radar sweep.'}{' '}
                 {waypoint ? 'Blue marks your route.' : solo && infantry
                   ? <span className="city-cover">{touch ? 'Tap' : 'Click'} a teal bracket for a route into cover.</span>
                   : (touch ? 'Tap the map to set a waypoint.' : 'Click the map to set a waypoint.')}

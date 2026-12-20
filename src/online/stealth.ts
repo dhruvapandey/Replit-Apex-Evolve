@@ -1,11 +1,12 @@
 import { delhiWalls } from '../game/delhi';
 import { hasHideouts } from '../game/delhiHideouts';
+import { createSeededRandom } from '../simulation/random';
 import { segmentObstacleIntersection, type XzPoint } from '../game/physics';
 import { delhiVisible, type DangerZone } from './delhiNavigation';
 import { eyeHeight } from './infantry';
 import type { OnlinePlayer, OnlineSnapshot, PlayerId } from './protocol';
 import { carHit, carsBlockSight } from './trafficPhysics';
-import { createSurveillance } from './surveillance';
+import { createSurveillance, shelterAt } from './surveillance';
 
 export const ALARM_SECONDS = 10;
 
@@ -15,6 +16,12 @@ export function sightCone(self: OnlinePlayer, state: OnlineSnapshot) {
   const blind = self.lives <= 0 || self.blind > 0 || self.smoked > 0;
   const range = state.infantry ? (scoped ? 130 : 72) : (scoped ? 190 : 125);
   const halfAngle = (scoped ? 32 : self.name.startsWith('Spectre') ? 54 : 44) * Math.PI / 180;
+  if (state.operation && state.duelRole && !state.squad && self.id === 'p2') {
+    // A destroyed escort prompts a brief wider scan, not a player fix.
+    const alert = state.escortDownAt !== undefined && state.time - state.escortDownAt < 6;
+    return { range: blind ? 0 : Math.min(state.infantry ? 165 : 210, range * 1.25),
+      halfAngle: halfAngle * (alert ? 1.55 : 1.25) };
+  }
   return { range: blind ? 0 : range, halfAngle };
 }
 
@@ -75,10 +82,34 @@ export function sightFan(self: OnlinePlayer, state: OnlineSnapshot, steps = 20):
 
 type Contact = XzPoint & { time: number };
 
+// A roof blocks the GPS fix for the entire room, including its skylights.
+// Freeze the last street contact; at insertion only a coarse radio fix exists.
+function duelSignal() {
+  let street: XzPoint | undefined;
+  return (state: OnlineSnapshot) => {
+    const rival = state.players[1];
+    if (!state.duelRole || state.squad || !state.infantry || !rival?.lives) {
+      delete state.duelSearch;
+      return;
+    }
+    if (!shelterAt(state, rival)) {
+      street = { x: rival.x, z: rival.z };
+      delete state.duelSearch;
+    } else if (!state.duelSearch) {
+      const rng = createSeededRandom(state.code + ':signal:' + state.round);
+      const angle = rng.range(0, 2 * Math.PI);
+      const radius = rng.range(6, 12);
+      const fix = street ?? { x: rival.x + Math.cos(angle) * radius, z: rival.z + Math.sin(angle) * radius };
+      state.duelSearch = { ...fix, radius: 20 };
+    }
+  };
+}
+
 /** Per local run only. Separated from the network simulation and its room
  * snapshots: there is no cross-user tracking or hidden live player feed. */
 export function createStealthDirector() {
   const surveillance = createSurveillance();
+  let signal: ReturnType<typeof duelSignal> | undefined;
   const dead = new Set<PlayerId>();
   const reported = new Set<PlayerId>();
   const heard = new Map<PlayerId, Contact>();
@@ -113,12 +144,19 @@ export function createStealthDirector() {
       inContact = false;
       state.alarm = 0;
       delete state.guardSight;
+      delete state.duelSearch;
+      signal = state.duelRole && !state.squad && state.infantry ? duelSignal() : undefined;
+      signal?.(state);
       // Every local Delhi operation has an air patrol, even with just one rival.
       surveillance.reset(state);
     },
     update(state: OnlineSnapshot, dt: number) {
       if (!state.operation || (state.phase !== 'playing' && state.phase !== 'finished')) return;
       const { players, time } = state;
+      signal?.(state);
+      // A lost escort raises suspicion, not a perfect GPS fix from its killer.
+      const escortLost = state.escortDownAt !== undefined && time - state.escortDownAt < dt + 1e-7;
+      if (escortLost) heard.delete('p2');
       for (const event of state.events) {
         if (event.id <= lastEvent) continue;
         lastEvent = event.id;
@@ -126,7 +164,7 @@ export function createStealthDirector() {
         const radius = event.weapon === 'rifle' ? (event.suppressed ? 11 : 78)
           : event.weapon === 'pistol' ? 50
           : event.weapon === 'bazooka' || event.weapon === 'cannon' || event.weapon === 'mortar' ? 128 : 0;
-        if (!radius) continue;
+        if (!radius || escortLost) continue;
         if (radius >= 50) surveillance.hear(event, time);
         for (const p of players) {
           if (p.id !== 'p1' && p.lives && Math.hypot(p.x - event.x, p.z - event.z) <= radius) {

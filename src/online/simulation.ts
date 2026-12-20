@@ -127,7 +127,7 @@ export function predictOnlineMovement(
   const magnitude = Math.max(1, Math.hypot(input.moveX, input.moveZ));
   const speed = (player.infantry ? infantrySpeed(input)
     : arenaId === 'delhi' && input.sprint ? DELHI_SPRINT_SPEED : ONLINE_MOVE_SPEED)
-    * (input.sprint ? Math.min(2, player.boost ?? 1) : 1);
+    * (input.sprint ? Math.min(2, player.boost ?? 1) : 1) * (player.mobility ?? 1);
   const radius = player.infantry ? INFANTRY.radius : TANK_RADIUS;
   const vx = input.moveX / magnitude * speed;
   const vz = input.moveZ / magnitude * speed;
@@ -381,6 +381,8 @@ export class OnlineSimulation {
     delete this.state.alarmFlashUsed;
     delete this.state.drones;
     delete this.state.lastDroneDownAt;
+    delete this.state.duelSearch;
+    delete this.state.escortDownAt;
     delete this.state.searchUntil;
     delete this.state.huntReport;
     delete this.state.hunters;
@@ -775,6 +777,7 @@ export class OnlineSimulation {
     this.event('blast', drone, { owner: 'p1', weapon });
     this.state.drones = this.state.drones?.filter(unit => unit.id !== drone.id);
     this.state.lastDroneDownAt = this.state.time;
+    if (drone.escort) this.state.escortDownAt = this.state.time;
   }
 
   private resolveProjectile(projectile: OnlineProjectile, collision: Collision, from: Point3, to: Point3) {

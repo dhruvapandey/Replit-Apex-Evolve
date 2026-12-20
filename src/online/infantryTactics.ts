@@ -1,4 +1,4 @@
-import { DELHI_HIDEOUTS, hideoutPoint, intactHideouts } from '../game/delhiHideouts';
+import { DELHI_HIDEOUTS, hideoutPoint, intactHideouts, type DelhiHideout } from '../game/delhiHideouts';
 import type { XzPoint } from '../game/physics';
 import { delhiRoute, delhiVisible, infantryLaneClear, type DangerZone } from './delhiNavigation';
 import { INFANTRY } from './infantry';
@@ -15,14 +15,14 @@ type Contact = XzPoint & { time: number };
 export const AMBUSH_THRESHOLD = 0.6;
 
 /** A guard owns a single nearby court, not the one closest to the player. */
-export function ambushPost(home: XzPoint, skill: number) {
+export function ambushPost(home: XzPoint, skill: number, assigned?: DelhiHideout, firstPeek = 0) {
   if (skill < AMBUSH_THRESHOLD) return;
-  const post = DELHI_HIDEOUTS.filter(h => distance(home, h.pocket) <= 32)
+  const post = assigned ?? DELHI_HIDEOUTS.filter(h => distance(home, h.pocket) <= 32)
     .sort((a, b) => distance(home, a) - distance(home, b))[0];
   if (!post) return;
   const angles = [post.peek, hideoutPoint(post, 1.4, 2), post.entry];
   if (post.exit) angles.push(hideoutPoint(post, 2.9, -1.5), post.exit);
-  let nextPath = 0, nextPeek = 0, exposedUntil = 0;
+  let nextPath = 0, nextPeek = firstPeek, exposedUntil = 0;
   let path: XzPoint[] = [], goal: XzPoint | undefined;
   let stationed = false;
   const holdPost = (self: OnlinePlayer, state: OnlineSnapshot, input: OnlineInput,

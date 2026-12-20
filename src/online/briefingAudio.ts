@@ -28,7 +28,7 @@ export function createBriefingRadio() {
         audio.preload = 'auto';
       }
       if (loaded !== clip || audio.error) {
-        const revision = clip === 'gps' || clip === 'duel-gps' ? 2 : 1;
+        const revision = clip === 'duel-gps' || clip === 'duel-drone' ? 3 : clip === 'gps' ? 2 : 1;
         audio.src = `${import.meta.env.BASE_URL}briefing/${clip}.mp3?v=rao-in-${revision}`;
         loaded = clip;
       }

@@ -8,7 +8,7 @@ import { droneFan, LOST_SECONDS } from './surveillance';
 it.each([1, 8])('matches the GPS explanation to the markers for %i enemies', enemies => {
   const { cues, line } = briefingCue('gps', true, false, enemies);
   expect(cues?.map(cue => cue.focus)).toEqual(['player', 'patrol', 'drone']);
-  expect(cues?.map(cue => cue.at)).toEqual(enemies === 1 ? [0, 5.6, 9.5] : [0, 2.48, 8.4]);
+  expect(cues?.map(cue => cue.at)).toEqual(enemies === 1 ? [0, 5.6, 11.38] : [0, 2.48, 8.4]);
   expect(line).toContain('gold arrow');
   expect(line).toContain(enemies === 1 ? 'red dot is your rival' : 'enemy patrols');
   expect(line).toMatch(/butterflies.*drones/);
@@ -46,10 +46,12 @@ it.each([true, false])('briefs one rival with only the applicable radio and dron
   const shots = briefingSequence(false);
   expect(shots).toEqual(['gps', 'drone', 'escape']);
   const cues = shots.map(shot => briefingCue(shot, infantry, true, 1));
-  expect(cues.map(cue => cue.clip)).toEqual(['duel-gps', 'duel-drone', 'duel-escape']);
+  expect(cues.map(cue => cue.clip)).toEqual([infantry ? 'duel-gps' : 'duel-gps-armour', 'duel-drone', 'duel-escape']);
   expect(cues[0].title).toBe('One target');
   expect(cues[0].hint).toContain('Tap');
-  expect(cues[1].line).toMatch(/Four drones.*alarm/);
+  expect(cues[0].line.includes('dashed circle')).toBe(infantry);
+  expect(cues[0].cues?.[2].at).toBe(infantry ? 11.38 : 9.5);
+  expect(cues[1].line).toMatch(/Four drones.*white brackets.*escort.*alarm/);
   expect(cues[1].hint).toContain(infantry ? 'skylights' : 'smoke');
   expect(cues[2].hint).toContain(LOST_SECONDS + ' seconds');
   expect(cues.map(cue => cue.line).join(' ')).not.toMatch(/hunters|hostiles|bodies|wreck/i);

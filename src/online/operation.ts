@@ -1,6 +1,7 @@
 import { delhiWalls } from '../game/delhi';
-import { segmentObstacleIntersection, tankPositionBlocked, type XzPoint } from '../game/physics';
-import { createSeededRandom } from '../simulation/random';
+import { intactHideouts } from '../game/delhiHideouts';
+import { lineOfSightBlocked, segmentObstacleIntersection, tankPositionBlocked, type XzPoint } from '../game/physics';
+import { createSeededRandom, type RandomSource } from '../simulation/random';
 import type { OnlinePlayer, OnlineSnapshot, PlayerId } from './protocol';
 import { carHit, createStreetCars } from './trafficPhysics';
 
@@ -16,6 +17,35 @@ export function reachableBody(state: OnlineSnapshot, player: OnlinePlayer): Play
     candidate = other.id;
   }
   return candidate;
+}
+
+// Give the escort room to sweep without discovering the player at insertion.
+function duelPost(state: OnlineSnapshot, rng: RandomSource) {
+  const player = state.players[0];
+  const distant = (p: XzPoint) => Math.hypot(p.x - player.x, p.z - player.z) >= 108;
+  const walls = delhiWalls(state.buildings, !!state.infantry);
+  if (state.infantry) {
+    const posts = intactHideouts(state.buildings).filter(({ pocket, peek }) => distant(pocket)
+      && lineOfSightBlocked(player, pocket, walls) && lineOfSightBlocked(player, peek, walls));
+    if (!posts.length) return;
+    const { pocket, entry } = rng.pick(posts);
+    return { ...pocket, yaw: Math.atan2(pocket.x - entry.x, pocket.z - entry.z) };
+  }
+
+  // Tanks stage on the sheltered side of a real building with enough
+  // space to drive forward past its corner and peek down the cross street.
+  const posts = [];
+  for (const wall of walls) {
+    if (wall.maxZ - wall.minZ < 12) continue;
+    for (const x of [wall.minX - 3, wall.maxX + 3]) for (const dz of [-1, 1]) {
+      const z = dz < 0 ? wall.minZ + 4 : wall.maxZ - 4;
+      if (!distant({ x, z }) || !segmentObstacleIntersection(player, { x, z }, wall)
+        || tankPositionBlocked({ x, z }, walls, 2.5)
+        || tankPositionBlocked({ x, z: z + 9 * dz }, walls, 2.5)) continue;
+      posts.push({ x, z, yaw: dz < 0 ? 0 : Math.PI });
+    }
+  }
+  return posts.length ? rng.pick(posts) : undefined;
 }
 
 // Pick a new stretch of street each attempt. Maximise nearest-neighbour
@@ -35,6 +65,13 @@ export function deployOperation(state: OnlineSnapshot) {
   const scores = streets.map(point => ({ point, nearest: 108, safe: true }));
   let last: XzPoint | undefined;
   for (const player of state.players) {
+    if (state.operation && state.duelRole && !state.squad && player.id === 'p2') {
+      const post = duelPost(state, rng);
+      if (post) {
+        Object.assign(player, post, { bodyYaw: post.yaw });
+        continue;
+      }
+    }
     let best = -Infinity, index = 0;
     for (let i = 0; i < scores.length; i++) {
       const candidate = scores[i], point = candidate.point;

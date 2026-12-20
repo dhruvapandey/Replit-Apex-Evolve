@@ -51,12 +51,12 @@ const infantryTouchControls = [
 ];
 type Mode = 'solo' | 'squad' | 'online';
 const tankBrief = {
-  solo: 'One rival, four drones. Five hits decide the duel. Break sight behind buildings or shoot down the patrols. Each win adds a fast roaming drone.',
+  solo: 'One rival, four drones. Expect a tank behind cover and a dedicated escort watching its flanks. Five hits decide the duel.',
   squad: 'Eight tanks, four patrol drones. One sighting sounds the alarm. Each win adds a tank and a fast roaming drone, and upgrades your tank.',
   online: 'Invite a friend to a private Delhi duel. You each have five lives. Radar updates every four seconds.',
 };
 const infantryBrief = {
-  solo: 'One rival, four drones. Stay clear of skylights or shoot down the drones before they give you away. Each win adds a fast roaming drone.',
+  solo: 'One rival, four drones. Search the marked area for your rival’s hideout. Watch for the escort drone guarding the approach.',
   squad: 'Eight rivals, four drones. Stay in the shadows, away from skylights. Each win upgrades your kit and adds a rival and a fast roaming drone.',
   online: 'Invite a friend to a Delhi shootout. You each get 100 HP, an AK-47, a P9 and a knife. Radar scans every four seconds.',
 };
@@ -147,7 +147,9 @@ export function Command({ settings, change, enter, touch, infantry, setInfantry 
           <CityMap expanded previewInfantry={infantry} previewSquad={mode === 'squad'} previewDuel={mode === 'solo'}/>
           <p>{mode !== 'online' ? 'Starting positions are randomized. Cones show enemy sight. ' : 'Three bridges connect the riverbanks. '}
             {infantry && mode !== 'online' && <span className="city-cover">Teal brackets mark hideouts. The open side faces the entrance. </span>}
-            {mode !== 'online' && 'Any sighting sounds the alarm. Violet drones roam between sectors. White rings mark hunters. '}
+            {mode === 'solo' && 'White brackets mark the escort. Any sighting sounds the alarm. '}
+            {mode === 'solo' && infantry && 'A dashed circle marks your rival’s last known area. '}
+            {mode === 'squad' && 'Any sighting sounds the alarm. Violet drones roam between sectors. White rings mark hunters. '}
             {touch ? 'Tap the radar' : 'Press M'} during play to plot a route.</p>
         </> : panel === 'controls' ? <div className="key-list">
           {(touch ? touchControls : controls).map(([keys, hint]) => <div key={keys}><kbd>{keys}</kbd>{hint}</div>)}

@@ -220,6 +220,10 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
   let state!: OnlineSnapshot;
   const session = startSolo(connection => { state = connection.snapshot!; }, squad, infantry);
   try {
+    expect(state.squadPower).toBe(squad ? 1 : 1.15);
+    expect(state.drones?.filter(d => d.escort)).toHaveLength(squad ? 0 : 1);
+    expect(state.players[0].mobility).toBeUndefined();
+    expect(state.players[1].mobility).toBe(squad ? undefined : 1.1);
     for (const winner of ['p2', 'p1']) {
       session.setActive(true);
       vi.advanceTimersByTime(4000);
@@ -233,6 +237,7 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
       session.rematch();
       session.rematch();
       expect(state.drones).toHaveLength(winner === 'p1' ? 5 : 4);
+      expect(state.drones?.filter(d => d.escort)).toHaveLength(squad ? 0 : 1);
       if (!squad) {
         expect(state.players[1].name).toBe(nextRival);
         expect(operationRoster(1).find(s => s.name === nextRival)?.role).toBe(state.duelRole);
@@ -240,9 +245,9 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
         expect(state.players[1].lives).toBe(infantry ? 100 : 5);
         expect(state.squadHunter).toBeUndefined();
       }
-      if (winner === 'p2') expect(state).toMatchObject({ generation: 1, retries: 1, squadPower: 0.92 });
+      if (winner === 'p2') expect(state).toMatchObject({ generation: 1, retries: 1, squadPower: squad ? 0.92 : 1.07 });
     }
-    expect(state).toMatchObject({ phase: 'countdown', round: 3, generation: 2, retries: 0, squadPower: 0.97 });
+    expect(state).toMatchObject({ phase: 'countdown', round: 3, generation: 2, retries: 0, squadPower: squad ? 0.97 : 1.12 });
     expect(state.mutationPercent).toBeGreaterThan(0);
     expect(state.players).toHaveLength(squad ? 10 : 2);
     expect(state.players[0].smoke).toBe(3);

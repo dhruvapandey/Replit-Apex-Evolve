@@ -3,6 +3,7 @@ import { hasHideouts, HIDEOUT_ROOF, hideoutBounds, hideoutSkylights, intactHideo
 import { delhiRoute } from './delhiNavigation';
 import { segmentObstacleIntersection, type ArenaObstacle, type XzPoint } from '../game/physics';
 import { createPatrols, DRONE_COUNT, droneModel } from './dronePatrol';
+import { escortStation } from './escort';
 import { createSeededRandom, type RandomSource } from '../simulation/random';
 import type { OnlineSnapshot, SurveillanceDrone } from './protocol';
 
@@ -29,7 +30,7 @@ function inside(rect: ArenaObstacle, point: XzPoint) {
   return point.x > rect.minX && point.x < rect.maxX && point.z > rect.minZ && point.z < rect.maxZ;
 }
 
-function shelterAt(state: OnlineSnapshot, point: XzPoint) {
+export function shelterAt(state: OnlineSnapshot, point: XzPoint) {
   if (!hasHideouts(state)) return;
   return intactHideouts(state.buildings).find(h =>
     Math.abs(point.x - h.x) <= 4 && Math.abs(point.z - h.z) <= 4 && inside(hideoutBounds(h), point));
@@ -126,6 +127,8 @@ type Flight = {
   dispatchAt?: number;
   target?: XzPoint;
   prediction?: XzPoint;
+  escortCheck?: number;
+  escortYaw?: number;
 };
 
 function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint) {
@@ -136,23 +139,28 @@ function route(state: OnlineSnapshot, d: SurveillanceDrone, goal: XzPoint) {
 
 function fly(state: OnlineSnapshot, d: SurveillanceDrone, plan: Flight, dt: number, look?: XzPoint) {
   const point = plan.path[0];
-  const focus = look ?? point;
-  if (focus) {
-    const turn = dt * (d.tracking ? 2.2 : 1.15);
-    const desired = bearing(d, focus) + (look ? 0 : .27 * Math.sin(state.time * .8 + d.id));
-    d.yaw += Math.max(-turn, Math.min(turn, delta(desired - d.yaw)));
+  if (look || point || plan.escortYaw !== undefined) {
+    const turn = dt * (d.tracking || d.escort ? 2.2 : 1.15);
+    const desired = look ? bearing(d, look) : plan.escortYaw
+      ?? bearing(d, point) + .27 * Math.sin(state.time * .8 + d.id);
+    const ease = d.escort && !d.tracking ? Math.min(1, dt * 7) : 1;
+    d.yaw += Math.max(-turn, Math.min(turn, delta(desired - d.yaw) * ease));
   }
   const generation = state.generation ?? 1;
-  if (!point || (generation === 1 && d.tracking && look && distance(d, look) < 16)) return;
-  const pace = droneModel(generation, d.id).speed;
+  if (!point || (!d.escort && generation === 1 && d.tracking && look && distance(d, look) < 16)) return;
+  const pace = droneModel(generation, d.id, d.escort).speed;
   // Small, continuous changes of pace complicate leading a fast roamer.
   // Follow the planned line so even a burst of speed cannot clip a building.
   const variance = d.id >= DRONE_COUNT ? .19 : Math.min(.1, .02 * (generation - 1));
   const speed = pace * (1 + variance * Math.sin(state.time * 1.8 + d.id * 3.7));
   // Cruise quickly across districts, then ease down to a shootable search speed.
   const approach = look ? Math.min(4, 1.25 + Math.max(0, distance(d, look) - 24) / 8) : 4;
-  const travel = dt * speed * (d.mode === 'patrol' ? 1 : d.mode === 'returning' ? 2 : approach);
   const gap = distance(d, point);
+  // Catch a sprint, then ease into a hovering guard station. Don't ease
+  // into intermediate turns or the escort can stall at a building corner.
+  const stride = d.escort ? Math.min(3, 1 + distance(d, state.players[1]) / 10)
+    : d.mode === 'patrol' ? 1 : d.mode === 'returning' ? 2 : approach;
+  const travel = dt * (d.escort && plan.path.length === 1 ? Math.min(speed * stride, gap * 6) : speed * stride);
   if (gap <= travel) {
     d.x = point.x;
     d.z = point.z;
@@ -246,7 +254,8 @@ export function createSurveillance() {
         }
         return;
       }
-      const available = [...state.drones].sort((a, b) => distance(a, point) - distance(b, point));
+      const available = state.drones.filter(d => !d.escort).sort((a, b) => distance(a, point) - distance(b, point));
+      if (!available.length) return;
       state.searchUntil = state.time + SEARCH_SECONDS + RESPONSE_INTERVAL * (available.length - 1);
       available.forEach((d, i) => {
         const plan = flights[d.id];
@@ -282,7 +291,17 @@ export function createSurveillance() {
         }
         const sound = generation >= 5 && shot && time - shot.time <= 5 && distance(shot, d) < 90 ? shot : undefined;
         let focus = d.tracking ? d.contact : plan.prediction ?? d.contact ?? sound;
-        if (d.mode === 'responding') {
+        if (d.escort) {
+          // Never peel off in pursuit. Use the ordinary sight and report
+          // rules, but keep the airframe with the duelist even under alarm.
+          if (time >= (plan.escortCheck ?? 0)) {
+            const station = escortStation(state);
+            plan.escortYaw = station.yaw;
+            plan.path = route(state, d, station.at);
+            plan.escortCheck = time + .2;
+          }
+          if (!d.tracking) focus = undefined;
+        } else if (d.mode === 'responding') {
           const target = focus ?? incident!;
           const crossing = generation > 1 && sweep(state, d, plan);
           if (!crossing && focus && (!plan.target || distance(plan.target, target) > 10)) {
@@ -334,6 +353,7 @@ export function createSurveillance() {
         delete state.searchUntil;
         incident = undefined;
         for (const d of drones) {
+          if (d.escort) continue;
           const plan = flights[d.id];
           delete plan.dispatchAt;
           delete plan.target;

@@ -8,6 +8,60 @@ import { SquadDebrief } from './SquadHud';
 import { DELHI_SQUAD, operationRoster } from './squadRoles';
 
 describe('Delhi radar', () => {
+  it.each([false, true])('replaces concealed duel GPS, auto-route and hunter rings with an approximate area (expanded %s)', expanded => {
+    const game = new OnlineSimulation('SECURE', 'delhi', false, true, 1);
+    game.join('p1', 'You');
+    game.join('p2', 'Rival');
+    const state = game.snapshot();
+    state.duelRole = 'marksman';
+    state.hunters = ['p2'];
+    state.squadHunter = 'p2';
+    state.duelSearch = { x: 75, z: 35, radius: 20 };
+    Object.assign(state.players[0], { x: -80, z: 0 });
+    Object.assign(state.players[1], { x: 72, z: 38 });
+    const map = () => renderToStaticMarkup(<CityMap snapshot={state} expanded={expanded}/>);
+    const hidden = map();
+    expect(hidden).toContain('class="map-search" pointer-events="none" transform="translate(75 35)"');
+    expect(hidden).toContain('class="search-boundary" r="20"');
+    expect(hidden.includes('LAST KNOWN')).toBe(expanded);
+    expect(hidden).not.toMatch(/map-contact|sight-cone|polyline|stroke="white"/);
+    Object.assign(state.players[1], { x: 79, z: 39, yaw: 1.2 });
+    state.radar = { p1: state.players[0], p2: state.players[1], time: 0 };
+    expect(map()).toBe(hidden);
+    const pinned = renderToStaticMarkup(<CityMap snapshot={state} expanded={expanded} waypoint={{x: -80, z: 52}}/>);
+    expect(pinned).toMatch(/<polyline[^>]*stroke="#7ce4ff"/);
+    delete state.duelSearch;
+    expect(map()).not.toContain('map-search');
+    expect(map()).toContain('class="map-contact" cx="79" cy="39"');
+    expect(map()).toContain('sight-cone');
+    expect(map()).toContain('stroke="white"');
+    expect(map()).toContain('<polyline');
+  });
+
+  it('highlights the search perimeter during the rival cue and brackets only the escort butterfly', () => {
+    const game = new OnlineSimulation('PATROL', 'delhi', false, true, 1);
+    game.join('p1', 'You');
+    game.join('p2', 'Rival');
+    const state = game.snapshot();
+    state.duelRole = 'navigator';
+    state.duelSearch = { x: 17, z: -55, radius: 20 };
+    state.drones = [0, 1, 2, 3].map(id => ({ id, x: 80, z: 20 * id, y: 9,
+      yaw: 0, hp: 40, range: 40, halfAngle: .42, tracking: false, mode: 'patrol', escort: id === 2 }));
+    const map = (focus: 'patrol' | 'drone') =>
+      renderToStaticMarkup(<CityMap snapshot={state} expanded briefingFocus={focus}/>);
+    expect(map('patrol')).toContain('cx="17" cy="-55" r="20"');
+    expect(map('patrol')).not.toContain('map-contact');
+    expect(map('drone').match(/class="map-escort"/g)).toHaveLength(1);
+    expect(map('drone').match(/class="map-drone"/g)).toHaveLength(4);
+    expect(map('drone').match(/ r="14" stroke="#ffdf44"/g)).toHaveLength(4);
+    state.squad = true;
+    expect(map('patrol')).not.toMatch(/map-escort|map-search/);
+    expect(map('patrol')).toContain('map-contact');
+    state.squad = false;
+    state.operation = false;
+    expect(map('drone')).not.toMatch(/map-escort|map-search/);
+  });
+
   it.each([true, false])('anchors the GPS spotlight to the real spawn, then highlights only the named group (squad %s)', squad => {
     const game = new OnlineSimulation('GPS', 'delhi', squad, true, 1);
     game.join('p1', 'You');
