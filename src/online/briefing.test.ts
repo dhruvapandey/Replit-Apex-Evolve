@@ -5,6 +5,17 @@ import { OnlineSimulation } from './simulation';
 import { operationRoster } from './squadRoles';
 import { droneFan, LOCK_SECONDS, LOST_SECONDS } from './surveillance';
 
+it('has a recorded line for each opening scene and never voices a stale enemy count', () => {
+  const files = import.meta.glob('/public/briefing/*.mp3', { query: '?url' });
+  for (const infantry of [true, false]) {
+    for (const shot of sequence) {
+      const { clip } = briefingCue(shot, infantry, false, operationRoster(1).length);
+      expect(files['/public/briefing/' + clip + '.mp3']).toBeDefined();
+    }
+  }
+  expect(briefingCue('insertion', true, false, 9).clip).toBeNull();
+});
+
 it('briefs the actual squad size, equipment, device, and surveillance rules', () => {
   expect(briefingCue('insertion', true, false, operationRoster(1).length).line).toContain('Eight');
   expect(briefingCue('insertion', true, false, 9).line).toContain('9 hostiles');

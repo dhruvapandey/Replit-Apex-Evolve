@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronsRight, Pause, Play, Radio, Volume2, VolumeX } from 'lucide-react';
 import type { XzPoint } from '../game/physics';
+import { isPlatformAudioMuted, subscribeToPlatformMute } from '../platformAudio';
 import { briefingCue, sequence, type BriefingFrame } from './briefing';
 import { createBriefingRadio } from './briefingAudio';
 import { CityMap } from './CityMap';
@@ -23,11 +24,15 @@ type Props = {
 export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, onPin,
   touch, muted, onExit, onFinish }: Props) {
   const { shot, paused } = frame;
-  const [quiet, setQuiet] = useState(muted);
+  const [radioMuted, setRadioMuted] = useState(false);
+  const platformMuted = useSyncExternalStore(subscribeToPlatformMute, isPlatformAudioMuted);
+  const quiet = muted || platformMuted || radioMuted;
+  const [blocked, setBlocked] = useState(false);
   const radio = useRef<ReturnType<typeof createBriefingRadio> | null>(null);
+  const retry = useRef<(() => void) | null>(null);
   const index = sequence.indexOf(shot);
   const next = sequence[index + 1];
-  const { title, line, hint } = briefingCue(shot, !!snapshot.infantry, touch, snapshot.players.length - 1);
+  const { title, line, hint, clip } = briefingCue(shot, !!snapshot.infantry, touch, snapshot.players.length - 1);
   const advance = () => next ? onFrame({ shot: next, paused }) : onFinish(true);
   const previous = () => { if (index) onFrame({ shot: sequence[index - 1], paused }); };
 
@@ -40,26 +45,35 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
   useEffect(() => {
     const player = radio.current;
     if (!player || paused) return;
-    // Missing voices and speech engines that never fire "end" must not stall the film.
+    if (!quiet) player.preload(clip);
     const reading = Math.max(6000, line.split(/\s+/).length * 340);
     let advanceTimer: number;
-    const lead = window.setTimeout(() => {
+    const schedule = (delay: number) => {
+      if (!next) return; // The last scene waits for an explicit start.
+      window.clearTimeout(advanceTimer);
+      advanceTimer = window.setTimeout(() => onFrame({ shot: next, paused: false }), delay);
+    };
+    const play = () => {
+      window.clearTimeout(lead);
+      setBlocked(false);
+      if (quiet) return schedule(reading);
       const start = performance.now();
-      const schedule = (delay: number) => {
-        if (!next) return; // The last scene waits for an explicit start.
-        window.clearTimeout(advanceTimer);
-        advanceTimer = window.setTimeout(() => onFrame({ shot: next, paused: false }), delay);
-      };
-      const voiced = !quiet && player.transmit(line, () =>
-        schedule(Math.max(650, reading - (performance.now() - start))));
-      schedule(voiced ? reading * 2 : reading);
-    }, index ? 350 : 1000);
+      schedule(Math.max(20000, reading * 2)); // Watchdog for stalled media.
+      player.transmit(clip, result => {
+        setBlocked(result === 'blocked');
+        schedule(Math.max(result === 'ended' ? 650 : 0, reading - (performance.now() - start)));
+      });
+    };
+    const lead = window.setTimeout(play, index ? 350 : 1000);
+    // An autoplay retry must call play() directly during the user's gesture.
+    retry.current = play;
     return () => {
+      retry.current = null;
       window.clearTimeout(lead);
       window.clearTimeout(advanceTimer);
       player.stop();
     };
-  }, [index, line, next, paused, quiet, onFrame]);
+  }, [index, line, clip, next, paused, quiet, onFrame]);
 
   useEffect(() => {
     function visibility() {
@@ -85,8 +99,13 @@ export function MissionBriefing({ frame, onFrame, snapshot, playerId, waypoint, 
   return <section className="brief" data-shot={shot} data-game-ui aria-label="Mission briefing">
     <header>
       <button type="button" onClick={onExit} aria-label="Main menu"><ArrowLeft/> <span>Menu</span></button>
-      <span className="brief-operation">Operation Delhi</span>
-      <button type="button" aria-label={quiet ? 'Unmute radio' : 'Mute radio'} onClick={() => setQuiet(!quiet)}>
+      {blocked && !paused && !quiet ? (
+        <button type="button" style={{ marginRight: 'auto', color: 'var(--gold)' }} onClick={() => retry.current?.()}>
+          {touch ? 'Tap' : 'Click'} to listen
+        </button>
+      ) : <span className="brief-operation">Operation Delhi</span>}
+      <button type="button" aria-label={quiet ? 'Unmute radio' : 'Mute radio'} disabled={muted || platformMuted}
+        onClick={() => setRadioMuted(!radioMuted)}>
         {quiet ? <VolumeX/> : <Volume2/>}
       </button>
       {next && <button type="button" onClick={() => onFinish(true)}>Skip briefing <ChevronsRight/></button>}

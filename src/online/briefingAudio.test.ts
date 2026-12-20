@@ -7,101 +7,124 @@ afterEach(() => {
   resetPlatformMuteForTests();
 });
 
-const local = { name: 'Rishi', lang: 'en-IN', localService: true };
-const remote = { name: 'Remote English', lang: 'en-GB', localService: false };
 function fixture() {
-  class Utterance {
-    constructor(public text: string) {}
-    onend?: () => void;
+  class Clip {
+    src = '';
+    preload = '';
+    currentTime = 0;
+    ended = false;
+    error = false;
+    onended?: () => void;
     onerror?: () => void;
+    play = vi.fn(() => Promise.resolve());
+    pause = vi.fn();
+    removeAttribute = vi.fn();
+    load = vi.fn();
   }
-  const speech = {
-    getVoices: vi.fn(() => [remote, { ...local, name: 'Daniel', lang: 'en-GB' }, local]),
-    speak: vi.fn((_utterance: Utterance) => {}),
-    cancel: vi.fn(),
-    speaking: false, pending: false, paused: false,
-  };
-  vi.stubGlobal('speechSynthesis', speech);
-  vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
+  const audio = new Clip();
+  const constructor = vi.fn(function () { return audio; });
+  vi.stubGlobal('Audio', constructor);
   const radio = createBriefingRadio();
-  const end = vi.fn();
-  return { speech, radio, end, play: () => radio.transmit('Delhi, this is command.', end) };
+  const notify = vi.fn();
+  return { radio, audio, notify, constructor };
 }
 
-it('rechecks on-device voices at each cue and never falls back to remote or foreign speech', () => {
-  const { speech, radio, play } = fixture();
-  speech.getVoices.mockReturnValueOnce([remote, { ...local, lang: 'de-DE' }]);
-  expect(play()).toBe(false);
-  expect(speech.speak).not.toHaveBeenCalled();
-  expect(play()).toBe(true);
-  expect(speech.speak.mock.calls[0][0]).toMatchObject({ voice: local, lang: 'en-IN' });
+it('preloads the bundled MP3 without playing, then switches scenes on one element', () => {
+  const { radio, audio, notify, constructor } = fixture();
+  radio.preload('insertion');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/insertion.mp3');
+  expect(audio.preload).toBe('auto');
+  expect(audio.play).not.toHaveBeenCalled();
+  radio.transmit('insertion', notify);
+  expect(audio.play).toHaveBeenCalledOnce();
+  audio.ended = true;
+  audio.onended!();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('ended');
+  audio.ended = false;
+  radio.transmit('gps', notify);
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/gps.mp3');
+  expect(constructor).toHaveBeenCalledOnce();
+  expect(audio.play).toHaveBeenCalledTimes(2);
   radio.dispose();
 });
 
-it('uses visual timing when there is no speech API or speaking fails', () => {
-  const captions = createBriefingRadio();
-  expect(captions.transmit('Clear', vi.fn())).toBe(false);
-  captions.dispose();
-  vi.stubGlobal('speechSynthesis', { getVoices() { throw new Error('Blocked'); } });
-  const restricted = createBriefingRadio();
-  expect(restricted.transmit('Clear', vi.fn())).toBe(false);
-  restricted.dispose();
-  const { speech, radio, play } = fixture();
-  speech.speak.mockImplementation(() => { throw Error('Unavailable'); });
-  expect(play()).toBe(false);
-  radio.dispose();
-  expect(speech.cancel).not.toHaveBeenCalled();
-});
-
-it.each(['onend', 'onerror'] as const)('finishes once and asynchronously on %s', async event => {
-  const { speech, radio, end, play } = fixture();
-  expect(play()).toBe(true);
-  const line = speech.speak.mock.calls[0][0];
-  line[event]?.();
-  line.onend?.();
-  expect(end).not.toHaveBeenCalled();
+it('reports blocked autoplay so a user can retry in a click handler', async () => {
+  const { radio, audio, notify } = fixture();
+  audio.play.mockRejectedValueOnce(new DOMException('Gesture needed', 'NotAllowedError'));
+  radio.transmit('gps', notify);
   await Promise.resolve();
-  expect(end).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledExactlyOnceWith('blocked');
+  radio.transmit('gps', notify);
+  expect(audio.play).toHaveBeenCalledTimes(2);
+  audio.ended = true;
+  audio.onended!();
+  expect(notify).toHaveBeenLastCalledWith('ended');
   radio.dispose();
-  expect(speech.cancel).not.toHaveBeenCalled();
 });
 
-it.each(['pending', 'speaking', 'paused'] as const)('does not take over a %s speech queue', key => {
-  const { speech, radio, play } = fixture();
-  speech[key] = true;
-  expect(play()).toBe(false);
-  radio.dispose();
-  expect(speech.speak).not.toHaveBeenCalled();
-  expect(speech.cancel).not.toHaveBeenCalled();
-});
-
-it('silences speech and radio static on mute, exit, and skip without advancing old subtitles', async () => {
-  const source = { start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn() };
-  const close = vi.fn(async () => {});
-  vi.stubGlobal('AudioContext', class {
-    close = close;
-    createBuffer = () => ({ getChannelData: () => new Float32Array(3120) });
-    createBufferSource = () => source;
-  });
-  const { speech, radio, play, end } = fixture();
-  play();
-  const stale = speech.speak.mock.calls[0][0].onend;
-  play();
-  stale?.();
-  expect(source.start).toHaveBeenCalledTimes(2);
-  setPlatformMuteReason('player', true);
-  expect(source.stop).toHaveBeenCalledTimes(2);
-  expect(speech.cancel).toHaveBeenCalledTimes(2);
-  expect(play()).toBe(false);
-  setPlatformMuteReason('player', false);
-  play();
-  speech.speak.mock.calls[2][0].onend?.();
+it('ignores late promises and queued media events across skips, pauses, and exit', async () => {
+  const { radio, audio, notify } = fixture();
+  audio.play.mockRejectedValueOnce(new Error('aborted'));
+  radio.transmit('intro', notify);
+  const ended = audio.onended!;
+  const error = audio.onerror!;
+  radio.transmit('gps', notify);
+  await Promise.resolve();
+  audio.ended = true;
+  audio.error = true;
+  ended();
+  error();
+  const pause = audio.onended!;
   radio.stop();
-  await Promise.resolve();
-  expect(end).not.toHaveBeenCalled();
-  play();
+  pause();
+  radio.transmit('escape', notify);
+  const exit = audio.onended!;
   radio.dispose();
-  expect(close).toHaveBeenCalledTimes(1);
-  expect(speech.cancel).toHaveBeenCalledTimes(3);
-  expect(play()).toBe(false);
+  exit();
+  radio.transmit('intro', notify);
+  expect(audio.play).toHaveBeenCalledTimes(3);
+  expect(audio.pause).toHaveBeenCalled();
+  expect(audio.removeAttribute).toHaveBeenCalledWith('src');
+  expect(audio.load).toHaveBeenCalledOnce();
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it('turns missing clips and media failures into timed captions once', async () => {
+  const { radio, audio, notify, constructor } = fixture();
+  radio.transmit(null, notify);
+  expect(constructor).not.toHaveBeenCalled();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('unavailable');
+  audio.play.mockRejectedValueOnce(new DOMException('Invalid file', 'NotSupportedError'));
+  radio.transmit('broken', notify);
+  audio.error = true;
+  audio.onerror!();
+  await Promise.resolve();
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenLastCalledWith('unavailable');
+  radio.dispose();
+});
+
+it('handles a missing media API without crashing', () => {
+  vi.stubGlobal('Audio', undefined);
+  const radio = createBriefingRadio();
+  const notify = vi.fn();
+  radio.transmit('intro', notify);
+  expect(notify).toHaveBeenCalledExactlyOnceWith('unavailable');
+  radio.dispose();
+});
+
+it.each(['player', 'platform-setting', 'advertisement'] as const)('respects %s mute before and during playback', reason => {
+  const { radio, audio, notify, constructor } = fixture();
+  setPlatformMuteReason(reason, true);
+  radio.preload('intro');
+  radio.transmit('intro', notify);
+  expect(constructor).not.toHaveBeenCalled();
+  setPlatformMuteReason(reason, false);
+  radio.transmit('gps', notify);
+  expect(audio.play).toHaveBeenCalledOnce();
+  setPlatformMuteReason(reason, true);
+  expect(audio.pause).toHaveBeenCalledOnce();
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenLastCalledWith('unavailable');
+  radio.dispose();
 });
