@@ -8,9 +8,11 @@ import { droneFan, LOST_SECONDS } from './surveillance';
 it('has a recorded line for each opening scene and never voices a stale enemy count', () => {
   const files = import.meta.glob('/public/briefing/*.mp3', { query: '?url' });
   for (const infantry of [true, false]) {
-    for (const shot of sequence) {
-      const { clip } = briefingCue(shot, infantry, false, operationRoster(1).length);
-      expect(files['/public/briefing/' + clip + '.mp3']).toBeDefined();
+    for (const squad of [true, false]) {
+      for (const shot of briefingSequence(squad)) {
+        const { clip } = briefingCue(shot, infantry, false, squad ? operationRoster(1).length : 1);
+        expect(files['/public/briefing/' + clip + '.mp3']).toBeDefined();
+      }
     }
   }
   expect(briefingCue('insertion', true, false, 9).clip).toBeNull();
@@ -35,7 +37,7 @@ it.each([true, false])('briefs one rival with only the applicable radio and dron
   const shots = briefingSequence(false);
   expect(shots).toEqual(['gps', 'drone', 'escape']);
   const cues = shots.map(shot => briefingCue(shot, infantry, true, 1));
-  expect(cues.map(cue => cue.clip)).toEqual(['gps', null, null]);
+  expect(cues.map(cue => cue.clip)).toEqual(['duel-gps', 'duel-drone', 'duel-escape']);
   expect(cues[0].title).toBe('One target');
   expect(cues[0].hint).toContain('Tap');
   expect(cues[1].line).toMatch(/Four drones.*alarm/);

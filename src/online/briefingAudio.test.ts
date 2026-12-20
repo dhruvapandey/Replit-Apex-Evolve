@@ -32,7 +32,7 @@ function fixture() {
 it('preloads the bundled MP3 without playing, then switches scenes on one element', () => {
   const { radio, audio, notify, constructor } = fixture();
   radio.preload('insertion');
-  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/insertion.mp3');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/insertion.mp3?v=rao-in-1');
   expect(audio.preload).toBe('auto');
   expect(audio.play).not.toHaveBeenCalled();
   radio.transmit('insertion', notify);
@@ -42,7 +42,7 @@ it('preloads the bundled MP3 without playing, then switches scenes on one elemen
   expect(notify).toHaveBeenCalledExactlyOnceWith('ended');
   audio.ended = false;
   radio.transmit('gps', notify);
-  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/gps.mp3');
+  expect(audio.src).toBe(import.meta.env.BASE_URL + 'briefing/gps.mp3?v=rao-in-1');
   expect(constructor).toHaveBeenCalledOnce();
   expect(audio.play).toHaveBeenCalledTimes(2);
   radio.dispose();

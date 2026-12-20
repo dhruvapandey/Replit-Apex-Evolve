@@ -28,7 +28,7 @@ export function createBriefingRadio() {
         audio.preload = 'auto';
       }
       if (loaded !== clip || audio.error) {
-        audio.src = `${import.meta.env.BASE_URL}briefing/${clip}.mp3`;
+        audio.src = `${import.meta.env.BASE_URL}briefing/${clip}.mp3?v=rao-in-1`;
         loaded = clip;
       }
       return audio;
